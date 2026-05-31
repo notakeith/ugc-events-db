@@ -1,3 +1,5 @@
+[Русский](README_RU.md)
+
 # UGC Events Platform — Database Layer
 
 A production-grade PostgreSQL database infrastructure for a user-generated content event management platform. Features a high-availability cluster, automated failover, schema migrations, observability stack, and load-tested query optimization.
