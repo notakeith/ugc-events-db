@@ -1,0 +1,12 @@
+#vsc
+.history
+
+#env
+.env
+
+#volumes and another data
+/data
+grafana/data
+
+#macbook
+.DS_Store

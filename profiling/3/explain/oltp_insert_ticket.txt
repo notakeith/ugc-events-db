@@ -1,0 +1,2 @@
+psql:/tmp/query.sql:4: ERROR:  duplicate key value violates unique constraint "tickets_ticket_code_key"
+DETAIL:  Key (ticket_code)=(TEST_TICKET) already exists.

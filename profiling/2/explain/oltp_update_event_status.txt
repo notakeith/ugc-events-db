@@ -1,0 +1,13 @@
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
+ Update on events  (cost=0.28..8.30 rows=0 width=0) (actual time=0.348..0.348 rows=0 loops=1)
+   Buffers: shared hit=53
+   ->  Index Scan using events_pkey on events  (cost=0.28..8.30 rows=1 width=522) (actual time=0.011..0.011 rows=1 loops=1)
+         Index Cond: (id = 1)
+         Buffers: shared hit=3
+ Planning:
+   Buffers: shared hit=64
+ Planning Time: 0.224 ms
+ Execution Time: 0.434 ms
+(9 rows)
+

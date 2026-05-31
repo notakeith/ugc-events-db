@@ -1,0 +1,371 @@
+networks:
+  app_network:
+    driver: bridge
+    name: ugc_network
+
+services:
+  etcd:
+    networks:
+      - app_network
+    image: quay.io/coreos/etcd:v3.5.9
+    container_name: etcd
+    environment:
+      ETCD_NAME: etcd
+      ETCD_DATA_DIR: /etcd_data
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+      ETCD_ADVERTISE_CLIENT_URLS: http://etcd:2379
+      ETCD_LISTEN_PEER_URLS: http://0.0.0.0:2380
+      ETCD_INITIAL_ADVERTISE_PEER_URLS: http://etcd:2380
+      ETCD_INITIAL_CLUSTER: etcd=http://etcd:2380
+      ETCD_INITIAL_CLUSTER_TOKEN: 'patroni-cluster'
+      ETCD_INITIAL_CLUSTER_STATE: 'new'
+      ETCD_ENABLE_V2: "true"
+    ports:
+      - "2379:2379"
+      - "2380:2380"
+    volumes:
+      - etcd_data:/etcd_data
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  patroni1:
+    networks:
+      - app_network
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    container_name: patroni1
+    hostname: patroni1
+    depends_on:
+      etcd:
+        condition: service_healthy
+    environment:
+      PATRONI_SCOPE: 'ugc_cluster'
+      PATRONI_NAME: 'node1'
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 'patroni1:8008'
+      PATRONI_RESTAPI_LISTEN: '0.0.0.0:8008'
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 'patroni1:5432'
+      PATRONI_POSTGRESQL_LISTEN: '0.0.0.0:5432'
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/pgdata
+      PATRONI_POSTGRESQL_BIN_DIR: /usr/lib/postgresql/16/bin
+      PATRONI_DCS: 'etcd'
+      PATRONI_ETCD_HOST: 'etcd:2379'
+      PATRONI_SUPERUSER_USERNAME: '${POSTGRES_USER}'
+      PATRONI_SUPERUSER_PASSWORD: '${POSTGRES_PASSWORD}'
+      PATRONI_REPLICATION_USERNAME: '${REPLICATION_USER}'
+      PATRONI_REPLICATION_PASSWORD: '${REPLICATION_PASSWORD}'
+      MONITOR_USER: ${MONITOR_USER}
+      MONITOR_PASSWORD: ${MONITOR_PASSWORD}
+    volumes:
+      - patroni1_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+      - ./patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./scripts/patroni-init.sh:/scripts/patroni-init.sh:ro
+    ports:
+      - "5436:5432"
+      - "8008:8008"
+    restart: unless-stopped
+
+  patroni2:
+    networks:
+      - app_network
+    build:
+      context: .
+      dockerfile: Dockerfile.patroni
+    container_name: patroni2
+    hostname: patroni2
+    depends_on:
+      etcd:
+        condition: service_healthy
+    environment:
+      PATRONI_SCOPE: 'ugc_cluster'
+      PATRONI_NAME: 'node2'
+      PATRONI_RESTAPI_CONNECT_ADDRESS: 'patroni2:8008'
+      PATRONI_RESTAPI_LISTEN: '0.0.0.0:8008'
+      PATRONI_POSTGRESQL_CONNECT_ADDRESS: 'patroni2:5432'
+      PATRONI_POSTGRESQL_LISTEN: '0.0.0.0:5432'
+      PATRONI_POSTGRESQL_DATA_DIR: /var/lib/postgresql/data/pgdata
+      PATRONI_POSTGRESQL_BIN_DIR: /usr/lib/postgresql/16/bin
+      PATRONI_DCS: 'etcd'
+      PATRONI_ETCD_HOST: 'etcd:2379'
+      PATRONI_SUPERUSER_USERNAME: '${POSTGRES_USER}'
+      PATRONI_SUPERUSER_PASSWORD: '${POSTGRES_PASSWORD}'
+      PATRONI_REPLICATION_USERNAME: '${REPLICATION_USER}'
+      PATRONI_REPLICATION_PASSWORD: '${REPLICATION_PASSWORD}'
+      MONITOR_USER: ${MONITOR_USER}
+      MONITOR_PASSWORD: ${MONITOR_PASSWORD}
+    volumes:
+      - patroni2_data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+      - ./patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./scripts/patroni-init.sh:/scripts/patroni-init.sh:ro
+    ports:
+      - "5437:5432"
+      - "8009:8008"
+    restart: unless-stopped
+
+  haproxy:
+    networks:
+      - app_network
+    image: haproxy:2.7
+    container_name: haproxy
+    depends_on:
+      - patroni1
+      - patroni2
+    volumes:
+      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    ports:
+      - "5433:5433"
+      - "7000:7000"
+    healthcheck:
+      test: ["CMD", "haproxy", "-c", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  migrations:
+    networks:
+      - app_network
+    build:
+      context: .
+      dockerfile: Dockerfile.migrations
+    container_name: liquibase-migrations
+    depends_on:
+      haproxy:
+        condition: service_healthy
+    volumes:
+      - ${MIGRATIONS_PATH}:/app/migrations
+      - ${SCRIPTS_PATH}:/app/scripts
+    environment:
+      LIQUIBASE_COMMAND_URL: jdbc:postgresql://${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}
+      LIQUIBASE_COMMAND_USERNAME: ${POSTGRES_USER}
+      LIQUIBASE_COMMAND_PASSWORD: ${POSTGRES_PASSWORD}
+      LIQUIBASE_COMMAND_CHANGELOG_FILE: master.yaml
+      LIQUIBASE_ANALYTICS_ENABLED: "false"
+      MIGRATION_VERSION: ${MIGRATION_VERSION}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_TEST_DB: ${POSTGRES_TEST_DB}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+
+  seeder:
+    networks:
+      - app_network
+    build:
+      context: .
+      dockerfile: Dockerfile.seeder
+    container_name: seeder
+    depends_on:
+      migrations:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      APP_ENV: ${APP_ENV}
+      SEED_COUNT: ${SEED_COUNT}
+    volumes:
+      - ./seeds:/seeds
+      - ./scripts/seeder-entrypoint.sh:/scripts/seeder-entrypoint.sh
+    restart: "no"
+
+  postgres_exporter:
+    networks:
+      - app_network
+    image: prometheuscommunity/postgres-exporter:v0.15.0
+    container_name: postgres_exporter
+    environment:
+      DATA_SOURCE_NAME: "postgresql://${MONITOR_USER}:${MONITOR_PASSWORD}@${POSTGRES_HOST}:${POSTGRES_PORT}/${POSTGRES_DB}?sslmode=disable"
+      PG_EXPORTER_DISABLE_DEFAULT_METRICS: "false"
+    ports:
+      - "${POSTGRES_EXPORTER_PORT}:9187"
+    depends_on:
+      haproxy:
+        condition: service_healthy
+      migrations:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  prometheus:
+    networks:
+      - app_network
+    image: prom/prometheus:v2.50.0
+    container_name: prometheus
+    volumes:
+      - ./prometheus:/etc/prometheus
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+    ports:
+      - "${PROMETHEUS_PORT}:9090"
+    depends_on:
+      - postgres_exporter
+    restart: unless-stopped
+
+
+  grafana:
+    networks:
+      - app_network
+    image: grafana/grafana:10.4.2
+    container_name: grafana
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
+      - GF_USERS_ALLOW_SIGN_UP=false
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./grafana/data:/var/lib/grafana
+    ports:
+      - "${GRAFANA_PORT}:3000"
+    depends_on:
+      - prometheus
+    restart: unless-stopped
+
+  minio:
+    networks:
+      - app_network
+    image: minio/minio:latest
+    container_name: minio
+    ports:
+      - "${MINIO_PORT}:9000"
+      - "${MINIO_CONSOLE_PORT}:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+  create-bucket:
+    networks:
+      - app_network
+    image: minio/mc:latest
+    container_name: create-bucket
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      BUCKET_BACKUP_NAME: ${BUCKET_BACKUP_NAME}
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Creating MinIO bucket...';
+      mc alias set myminio http://minio:9000 $$MINIO_ROOT_USER $$MINIO_ROOT_PASSWORD;
+      mc mb myminio/$$BUCKET_BACKUP_NAME --ignore-existing;
+      mc anonymous set private myminio/$$BUCKET_BACKUP_NAME;
+      echo 'Bucket $$BUCKET_BACKUP_NAME created';
+      exit 0;
+      "
+    restart: "no"
+
+  backup:
+    networks:
+      - app_network
+    image: postgres:16
+    container_name: pg-backup
+    depends_on:
+      haproxy:
+        condition: service_healthy
+      create-bucket:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      BUCKET_BACKUP_NAME: ${BUCKET_BACKUP_NAME}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT}
+      BACKUP_INTERVAL: ${BACKUP_INTERVAL}
+    volumes:
+      - ./scripts/backup-entrypoint.sh:/scripts/backup-entrypoint.sh
+      - backup_tmp:/tmp/backups
+    entrypoint: ["/bin/sh", "/scripts/backup-entrypoint.sh"]
+    restart: unless-stopped
+
+  backup-exporter:
+    networks:
+      - app_network
+    build:
+      context: .
+      dockerfile: Dockerfile.backup-exporter
+    container_name: backup-exporter
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: ${MINIO_ROOT_USER}
+      MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      BUCKET_BACKUP_NAME: ${BUCKET_BACKUP_NAME}
+    ports:
+      - "${BACKUP_EXPORTER_PORT}:9500"
+    restart: unless-stopped
+
+  workload:
+    networks:
+      - app_network
+    build:
+      context: ./workload
+      dockerfile: Dockerfile
+    container_name: workload
+    depends_on:
+      haproxy:
+        condition: service_healthy
+      seeder:
+        condition: service_completed_successfully
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST}
+      POSTGRES_PORT: ${POSTGRES_PORT}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+
+  k6:
+    networks:
+      - app_network
+    image: grafana/k6:latest
+    container_name: k6
+    depends_on:
+      - workload
+    environment:
+      WORKLOAD_URL: http://workload:8000
+    volumes:
+      - ./load:/scripts
+      - ./profiling:/profiling
+    command: run /scripts/k6_script.js
+    profiles:
+      - load-test
+
+
+volumes:
+  prometheus_data:
+  minio_data:
+  backup_tmp:
+  etcd_data:
+  patroni1_data:
+  patroni2_data:

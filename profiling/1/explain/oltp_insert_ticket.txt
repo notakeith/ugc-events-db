@@ -1,0 +1,14 @@
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
+ Insert on tickets  (cost=0.00..0.02 rows=0 width=0) (actual time=0.358..0.358 rows=0 loops=1)
+   Buffers: shared hit=67
+   ->  Result  (cost=0.00..0.02 rows=1 width=680) (actual time=0.122..0.122 rows=1 loops=1)
+         Buffers: shared hit=13
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.077 ms
+ Trigger for constraint tickets_event_id_fkey: time=0.390 calls=1
+ Trigger for constraint tickets_user_id_fkey: time=0.127 calls=1
+ Execution Time: 0.898 ms
+(10 rows)
+

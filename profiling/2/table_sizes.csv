@@ -1,0 +1,22 @@
+schemaname,tablename,size,size_bytes
+public,event_participants,3400 kB,3481600
+public,tickets,2592 kB,2654208
+public,events,2008 kB,2056192
+public,users,1808 kB,1851392
+public,budget_items,688 kB,704512
+public,reviews,496 kB,507904
+public,event_status_logs,464 kB,475136
+public,venues,280 kB,286720
+public,venue_halls,232 kB,237568
+public,venue_equipment,168 kB,172032
+public,roles,48 kB,49152
+public,event_categories,40 kB,40960
+public,cities,40 kB,40960
+public,equipment_types,40 kB,40960
+public,budget_categories,40 kB,40960
+public,tags,40 kB,40960
+public,databasechangeloglock,24 kB,24576
+public,event_files,16 kB,16384
+public,databasechangelog,16 kB,16384
+public,event_equipment_reservations,8192 bytes,8192
+public,event_tags,8192 bytes,8192

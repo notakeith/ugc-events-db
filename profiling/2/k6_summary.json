@@ -1,0 +1,349 @@
+{
+  "root_group": {
+    "path": "",
+    "id": "d41d8cd98f00b204e9800998ecf8427e",
+    "groups": [],
+    "checks": [
+        {
+          "name": "Purchase Ticket: status is 200",
+          "path": "::Purchase Ticket: status is 200",
+          "id": "441a098f670f3ebc5d77b8b5ce872522",
+          "passes": 167,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "Purchase Ticket: has ticket_code",
+          "path": "::Purchase Ticket: has ticket_code",
+          "id": "66c62c8c0ce61e034be5a8e931e4556a",
+          "passes": 167
+        },
+        {
+          "id": "38b01508ac30ac56d98465d56a81962d",
+          "passes": 110,
+          "fails": 0,
+          "name": "Log Write: status is 200 or 404",
+          "path": "::Log Write: status is 200 or 404"
+        },
+        {
+          "name": "Log Write: response time < 200ms",
+          "path": "::Log Write: response time < 200ms",
+          "id": "dc237c102af3c4a9c45d475cbee36ac1",
+          "passes": 110,
+          "fails": 0
+        },
+        {
+          "fails": 0,
+          "name": "OLTP Read: status is 200 or 404",
+          "path": "::OLTP Read: status is 200 or 404",
+          "id": "67798f257fc7dd165e615e5833c48977",
+          "passes": 579
+        },
+        {
+          "fails": 0,
+          "name": "OLTP Read: response time < 500ms",
+          "path": "::OLTP Read: response time < 500ms",
+          "id": "98bd44ac69fad43cf92cf7aed955a7ba",
+          "passes": 579
+        },
+        {
+          "id": "2c92d34e7a0d41a861e89a65d3445a8f",
+          "passes": 73,
+          "fails": 0,
+          "name": "OLAP Venue: status is 200",
+          "path": "::OLAP Venue: status is 200"
+        },
+        {
+          "passes": 73,
+          "fails": 0,
+          "name": "OLAP Venue: response time < 3s",
+          "path": "::OLAP Venue: response time < 3s",
+          "id": "9d160dd0569c4ddb17425bd28efc4379"
+        },
+        {
+          "name": "OLAP Revenue: status is 200",
+          "path": "::OLAP Revenue: status is 200",
+          "id": "97930ca256dd158ccd4bbbde63249a7e",
+          "passes": 88,
+          "fails": 0
+        },
+        {
+          "name": "OLAP Revenue: has results",
+          "path": "::OLAP Revenue: has results",
+          "id": "eae4cf633265e150a1a2cb1750ef1e75",
+          "passes": 88,
+          "fails": 0
+        },
+        {
+          "name": "Update Status: status is 200 or 404",
+          "path": "::Update Status: status is 200 or 404",
+          "id": "c5862c5269cc8d9d0cd495c88f66767d",
+          "passes": 102,
+          "fails": 0
+        }
+      ],
+    "name": ""
+  },
+  "options": {
+    "summaryTrendStats": [
+      "avg",
+      "min",
+      "med",
+      "max",
+      "p(90)",
+      "p(95)"
+    ],
+    "summaryTimeUnit": "",
+    "noColor": false
+  },
+  "state": {
+    "testRunDurationMs": 270518.358301,
+    "isStdOutTTY": false,
+    "isStdErrTTY": false
+  },
+  "metrics": {
+    "vus_max": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 10,
+        "min": 10,
+        "max": 10
+      }
+    },
+    "iteration_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "p(90)": 3022.545934,
+        "p(95)": 3034.6177574,
+        "avg": 2036.245300316353,
+        "min": 1008.110546,
+        "med": 2017.854402,
+        "max": 3186.396279
+      }
+    },
+    "http_req_connecting": {
+      "values": {
+        "p(90)": 0,
+        "p(95)": 0,
+        "avg": 0.0020427739052725647,
+        "min": 0,
+        "med": 0,
+        "max": 0.426805
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "http_req_sending": {
+      "values": {
+        "min": 0.004751,
+        "med": 0.035464,
+        "max": 12.831223,
+        "p(90)": 0.11676460000000002,
+        "p(95)": 0.16096049999999995,
+        "avg": 0.08505323056300265
+      },
+      "type": "trend",
+      "contains": "time"
+    },
+    "oltp_write_duration": {
+      "values": {
+        "avg": 17.987699423791824,
+        "min": 7.140348,
+        "med": 13.964228,
+        "max": 132.468675,
+        "p(90)": 25.123322600000005,
+        "p(95)": 37.437096
+      },
+      "type": "trend",
+      "contains": "default"
+    },
+    "olap_duration": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "avg": 69.97901554037267,
+        "min": 10.731175,
+        "med": 50.154846,
+        "max": 244.656633,
+        "p(90)": 118.357457,
+        "p(95)": 132.289898
+      }
+    },
+    "checks": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 1,
+        "passes": 2136,
+        "fails": 0
+      }
+    },
+    "vus": {
+      "type": "gauge",
+      "contains": "default",
+      "values": {
+        "value": 1,
+        "min": 1,
+        "max": 10
+      }
+    },
+    "iterations": {
+      "type": "counter",
+      "contains": "default",
+      "values": {
+        "count": 1119,
+        "rate": 4.136502997533767
+      }
+    },
+    "log_duration": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "avg": 17.53151360909091,
+        "min": 7.241923,
+        "med": 14.132484999999999,
+        "max": 110.696381,
+        "p(90)": 26.603660700000002,
+        "p(95)": 40.977177999999945
+      }
+    },
+    "http_req_failed": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "fails": 1119,
+        "rate": 0,
+        "passes": 0
+      }
+    },
+    "data_received": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 43157788,
+        "rate": 159537.3721438131
+      }
+    },
+    "http_req_blocked": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.03498704021447717,
+        "min": 0.001751,
+        "med": 0.010335,
+        "max": 4.935879,
+        "p(90)": 0.03560920000000001,
+        "p(95)": 0.056270199999999874
+      }
+    },
+    "errors": {
+      "type": "rate",
+      "contains": "default",
+      "values": {
+        "rate": 0,
+        "passes": 0,
+        "fails": 1119
+      },
+      "thresholds": {
+        "rate<0.1": {
+          "ok": true
+        }
+      }
+    },
+    "http_reqs": {
+      "contains": "default",
+      "values": {
+        "rate": 4.136502997533767,
+        "count": 1119
+      },
+      "type": "counter"
+    },
+    "oltp_read_duration": {
+      "type": "trend",
+      "contains": "default",
+      "values": {
+        "min": 7.118508,
+        "med": 13.205091,
+        "max": 174.496406,
+        "p(90)": 21.204615200000003,
+        "p(95)": 29.25887129999999,
+        "avg": 15.92181898445596
+      }
+    },
+    "http_req_duration": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 24.35434525111707,
+        "min": 7.118508,
+        "med": 14.661655,
+        "max": 244.656633,
+        "p(90)": 47.40296500000002,
+        "p(95)": 103.62651749999999
+      },
+      "thresholds": {
+        "p(95)<2000": {
+          "ok": true
+        }
+      }
+    },
+    "data_sent": {
+      "type": "counter",
+      "contains": "data",
+      "values": {
+        "count": 146692,
+        "rate": 542.2626431762496
+      }
+    },
+    "http_req_duration{expected_response:true}": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 24.35434525111707,
+        "min": 7.118508,
+        "med": 14.661655,
+        "max": 244.656633,
+        "p(90)": 47.40296500000002,
+        "p(95)": 103.62651749999999
+      }
+    },
+    "http_req_receiving": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0.22867072296693464,
+        "min": 0.016042,
+        "med": 0.09854,
+        "max": 10.023233,
+        "p(90)": 0.2625796000000004,
+        "p(95)": 0.7542006999999994
+      }
+    },
+    "http_req_tls_handshaking": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 0,
+        "min": 0,
+        "med": 0,
+        "max": 0,
+        "p(90)": 0,
+        "p(95)": 0
+      }
+    },
+    "http_req_waiting": {
+      "type": "trend",
+      "contains": "time",
+      "values": {
+        "avg": 24.04062129758714,
+        "min": 7.059405,
+        "med": 14.477318,
+        "max": 243.826088,
+        "p(90)": 46.10298100000003,
+        "p(95)": 101.79996599999994
+      }
+    }
+  }
+}

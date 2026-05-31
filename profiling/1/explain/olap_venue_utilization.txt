@@ -1,0 +1,61 @@
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=99.99..108.44 rows=260 width=860) (actual time=1.244..1.290 rows=90 loops=1)
+   Buffers: shared hit=28
+   ->  Sort  (cost=99.99..100.64 rows=260 width=820) (actual time=1.212..1.218 rows=90 loops=1)
+         Sort Key: venue_stats.events_count DESC
+         Sort Method: quicksort  Memory: 34kB
+         Buffers: shared hit=28
+         ->  WindowAgg  (cost=84.36..89.56 rows=260 width=820) (actual time=1.163..1.189 rows=90 loops=1)
+               Buffers: shared hit=25
+               ->  Sort  (cost=84.36..85.01 rows=260 width=812) (actual time=1.148..1.154 rows=90 loops=1)
+                     Sort Key: venue_stats.city_name, venue_stats.events_count DESC
+                     Sort Method: quicksort  Memory: 33kB
+                     Buffers: shared hit=25
+                     ->  Subquery Scan on venue_stats  (cost=68.73..73.93 rows=260 width=812) (actual time=1.093..1.117 rows=90 loops=1)
+                           Buffers: shared hit=22
+                           ->  HashAggregate  (cost=68.73..71.33 rows=260 width=816) (actual time=1.092..1.108 rows=90 loops=1)
+                                 Group Key: v.id, c.name
+                                 Batches: 1  Memory Usage: 45kB
+                                 Buffers: shared hit=22
+                                 ->  Hash Right Join  (cost=49.79..65.48 rows=260 width=804) (actual time=0.600..0.898 rows=1224 loops=1)
+                                       Hash Cond: (vh.venue_id = v.id)
+                                       Buffers: shared hit=22
+                                       ->  Hash Left Join  (cost=23.20..37.00 rows=260 width=16) (actual time=0.537..0.656 rows=1214 loops=1)
+                                             Hash Cond: (vh.id = e.hall_id)
+                                             Buffers: shared hit=19
+                                             ->  Seq Scan on venue_halls vh  (cost=0.00..12.60 rows=260 width=12) (actual time=0.003..0.012 rows=130 loops=1)
+                                                   Buffers: shared hit=2
+                                             ->  Hash  (cost=22.91..22.91 rows=23 width=12) (actual time=0.529..0.530 rows=1199 loops=1)
+                                                   Buckets: 2048 (originally 1024)  Batches: 1 (originally 1)  Memory Usage: 67kB
+                                                   Buffers: shared hit=17
+                                                   ->  Hash Right Join  (cost=11.51..22.91 rows=23 width=12) (actual time=0.123..0.388 rows=1199 loops=1)
+                                                         Hash Cond: (t.event_id = e.id)
+                                                         Buffers: shared hit=17
+                                                         ->  Seq Scan on tickets t  (cost=0.00..11.10 rows=110 width=8) (actual time=0.010..0.132 rows=901 loops=1)
+                                                               Buffers: shared hit=9
+                                                         ->  Hash  (cost=11.22..11.22 rows=23 width=8) (actual time=0.109..0.109 rows=300 loops=1)
+                                                               Buckets: 1024  Batches: 1  Memory Usage: 20kB
+                                                               Buffers: shared hit=8
+                                                               ->  Seq Scan on events e  (cost=0.00..11.22 rows=23 width=8) (actual time=0.004..0.075 rows=300 loops=1)
+                                                                     Filter: (start_time >= (now() - '30 days'::interval))
+                                                                     Buffers: shared hit=8
+                                       ->  Hash  (cost=25.71..25.71 rows=70 width=792) (actual time=0.057..0.057 rows=90 loops=1)
+                                             Buckets: 1024  Batches: 1  Memory Usage: 16kB
+                                             Buffers: shared hit=3
+                                             ->  Hash Join  (cost=11.57..25.71 rows=70 width=792) (actual time=0.036..0.044 rows=90 loops=1)
+                                                   Hash Cond: (c.id = v.city_id)
+                                                   Buffers: shared hit=3
+                                                   ->  Seq Scan on cities c  (cost=0.00..12.50 rows=250 width=276) (actual time=0.003..0.004 rows=10 loops=1)
+                                                         Buffers: shared hit=1
+                                                   ->  Hash  (cost=10.70..10.70 rows=70 width=524) (actual time=0.027..0.027 rows=90 loops=1)
+                                                         Buckets: 1024  Batches: 1  Memory Usage: 14kB
+                                                         Buffers: shared hit=2
+                                                         ->  Seq Scan on venues v  (cost=0.00..10.70 rows=70 width=524) (actual time=0.006..0.014 rows=90 loops=1)
+                                                               Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=281
+ Planning Time: 0.602 ms
+ Execution Time: 1.377 ms
+(57 rows)
+

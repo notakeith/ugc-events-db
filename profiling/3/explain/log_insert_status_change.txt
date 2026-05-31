@@ -1,0 +1,14 @@
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
+ Insert on event_status_logs  (cost=0.00..0.02 rows=0 width=0) (actual time=0.346..0.346 rows=0 loops=1)
+   Buffers: shared hit=114 dirtied=3
+   ->  Result  (cost=0.00..0.02 rows=1 width=1052) (actual time=0.060..0.060 rows=1 loops=1)
+         Buffers: shared hit=13 dirtied=1
+ Planning:
+   Buffers: shared hit=9
+ Planning Time: 0.051 ms
+ Trigger for constraint fk_event_status_logs_event on event_status_logs_default: time=0.459 calls=1
+ Trigger for constraint fk_event_status_logs_user on event_status_logs_default: time=0.141 calls=1
+ Execution Time: 1.208 ms
+(10 rows)
+

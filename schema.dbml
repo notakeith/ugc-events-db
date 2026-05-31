@@ -1,0 +1,153 @@
+// --- Пользователи ---
+
+Table roles {
+  id integer [primary key, increment]
+  name varchar(63) [unique, not null]
+  description text
+}
+
+Table users {
+  id integer [primary key, increment]
+  role_id integer [ref: > roles.id]
+  email varchar(255) [unique, not null]
+  full_name varchar(255) [not null]
+  password_hash varchar(255) [not null]
+  created_at timestamp [default: `now()`]
+}
+
+// --- Площадки ---
+
+Table cities {
+  id integer [primary key, increment]
+  name varchar(127) [unique, not null]
+  country_code varchar(2) [not null]
+}
+
+Table venues {
+  id integer [primary key, increment]
+  city_id integer [ref: > cities.id]
+  name varchar(255) [not null]
+  address varchar(511) [not null]
+  contact_phone varchar(31)
+}
+
+Table venue_halls {
+  id integer [primary key, increment]
+  venue_id integer [ref: > venues.id]
+  name varchar(127) [not null]
+  capacity integer [not null]
+}
+
+// --- Оборудование ---
+
+Table equipment_types {
+  id integer [primary key, increment]
+  name varchar(127) [unique, not null]
+}
+
+Table venue_equipment {
+  id integer [primary key, increment]
+  venue_id integer [ref: > venues.id]
+  type_id integer [ref: > equipment_types.id]
+  inventory_number varchar(127) [not null]
+  is_working boolean [default: true]
+}
+
+
+Table event_equipment_reservations {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  equipment_id integer [ref: > venue_equipment.id]
+  reserved_at timestamp [default: `now()`]
+  start_time timestamp [not null]
+  end_time timestamp [not null]
+}
+
+// --- Контент ---
+
+Table tags {
+  id integer [primary key, increment]
+  name varchar(63) [unique, not null]
+}
+
+Table event_tags {
+  event_id integer [primary key, ref: > events.id]
+  tag_id integer [primary key, ref: > tags.id]
+}
+
+Table event_files {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  file_url varchar(511) [not null]
+  description text
+}
+
+// --- Мероприятия ---
+
+Table event_categories {
+  id integer [primary key, increment]
+  name varchar(255) [unique, not null]
+}
+
+Table events {
+  id integer [primary key, increment]
+  author_id integer [ref: > users.id]
+  hall_id integer [ref: > venue_halls.id]
+  category_id integer [ref: > event_categories.id]
+
+  title varchar(255) [not null]
+  description text
+  start_time timestamp [not null]
+  end_time timestamp [not null]
+
+  status varchar(255) [not null, default: 'draft']
+  rejection_reason text
+
+  created_at timestamp [default: `now()`]
+}
+
+Table event_status_logs {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  changed_by integer [ref: > users.id]
+  old_status varchar(255)
+  new_status varchar(255) [not null]
+  created_at timestamp [default: `now()`]
+}
+
+// --- Финансы ---
+
+Table budget_categories {
+  id integer [primary key, increment]
+  name varchar [unique, not null]
+}
+
+Table budget_items {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  category_id integer [ref: > budget_categories.id]
+  title varchar(255) [not null]
+  description text
+  planned_amount decimal [not null, default: 0]
+  actual_amount decimal [default: 0]
+}
+
+// --- Билеты и отзывы ---
+
+Table tickets {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  user_id integer [ref: > users.id]
+  ticket_code varchar(63) [unique, not null]
+  status varchar(255) [not null, default: 'issued']
+  created_at timestamp [default: `now()`]
+}
+
+Table reviews {
+  id integer [primary key, increment]
+  event_id integer [ref: > events.id]
+  user_id integer [ref: > users.id]
+  rating integer [not null]
+  comment text
+  created_at timestamp [default: `now()`]
+}

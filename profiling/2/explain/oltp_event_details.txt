@@ -1,0 +1,36 @@
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=1.42..33.73 rows=1 width=1069) (actual time=0.150..0.153 rows=1 loops=1)
+   Buffers: shared hit=16
+   ->  Nested Loop  (cost=1.27..25.46 rows=1 width=557) (actual time=0.125..0.127 rows=1 loops=1)
+         Buffers: shared hit=14
+         ->  Nested Loop  (cost=1.12..25.26 rows=1 width=277) (actual time=0.109..0.110 rows=1 loops=1)
+               Buffers: shared hit=12
+               ->  Nested Loop  (cost=0.85..24.91 rows=1 width=209) (actual time=0.088..0.089 rows=1 loops=1)
+                     Buffers: shared hit=9
+                     ->  Nested Loop  (cost=0.57..16.60 rows=1 width=183) (actual time=0.070..0.070 rows=1 loops=1)
+                           Buffers: shared hit=6
+                           ->  Index Scan using events_pkey on events e  (cost=0.28..8.30 rows=1 width=151) (actual time=0.028..0.029 rows=1 loops=1)
+                                 Index Cond: (id = 1)
+                                 Buffers: shared hit=3
+                           ->  Index Scan using users_pkey on users u  (cost=0.29..8.30 rows=1 width=40) (actual time=0.039..0.039 rows=1 loops=1)
+                                 Index Cond: (id = e.author_id)
+                                 Buffers: shared hit=3
+                     ->  Index Scan using venue_halls_pkey on venue_halls vh  (cost=0.28..8.30 rows=1 width=34) (actual time=0.017..0.017 rows=1 loops=1)
+                           Index Cond: (id = e.hall_id)
+                           Buffers: shared hit=3
+               ->  Index Scan using venues_pkey on venues v  (cost=0.28..0.35 rows=1 width=76) (actual time=0.020..0.020 rows=1 loops=1)
+                     Index Cond: (id = vh.venue_id)
+                     Buffers: shared hit=3
+         ->  Index Scan using cities_pkey on cities c  (cost=0.14..0.19 rows=1 width=288) (actual time=0.016..0.016 rows=1 loops=1)
+               Index Cond: (id = v.city_id)
+               Buffers: shared hit=2
+   ->  Index Scan using event_categories_pkey on event_categories ec  (cost=0.14..8.16 rows=1 width=520) (actual time=0.025..0.025 rows=1 loops=1)
+         Index Cond: (id = e.category_id)
+         Buffers: shared hit=2
+ Planning:
+   Buffers: shared hit=424 dirtied=1
+ Planning Time: 1.564 ms
+ Execution Time: 0.221 ms
+(32 rows)
+

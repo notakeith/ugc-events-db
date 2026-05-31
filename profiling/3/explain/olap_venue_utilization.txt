@@ -1,0 +1,69 @@
+                                                                                     QUERY PLAN                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=20567.62..21546.71 rows=30126 width=367) (actual time=52.825..54.235 rows=3000 loops=1)
+   Buffers: shared hit=882
+   ->  Sort  (cost=20567.62..20642.93 rows=30126 width=327) (actual time=52.809..52.937 rows=3000 loops=1)
+         Sort Key: venue_stats.events_count DESC
+         Sort Method: quicksort  Memory: 434kB
+         Buffers: shared hit=882
+         ->  WindowAgg  (cost=13191.42..13793.94 rows=30126 width=327) (actual time=51.441..52.276 rows=3000 loops=1)
+               Buffers: shared hit=879
+               ->  Sort  (cost=13191.42..13266.73 rows=30126 width=319) (actual time=51.425..51.572 rows=3000 loops=1)
+                     Sort Key: venue_stats.city_name, venue_stats.events_count DESC
+                     Sort Method: quicksort  Memory: 410kB
+                     Buffers: shared hit=879
+                     ->  Subquery Scan on venue_stats  (cost=3929.06..6519.24 rows=30126 width=319) (actual time=26.860..49.494 rows=3000 loops=1)
+                           Buffers: shared hit=876
+                           ->  GroupAggregate  (cost=3929.06..6217.98 rows=30126 width=323) (actual time=26.860..49.243 rows=3000 loops=1)
+                                 Group Key: v.id, c.name
+                                 Buffers: shared hit=876
+                                 ->  Incremental Sort  (cost=3929.06..5540.14 rows=30126 width=311) (actual time=26.853..43.420 rows=41737 loops=1)
+                                       Sort Key: v.id, c.name
+                                       Presorted Key: v.id
+                                       Full-sort Groups: 338  Sort Method: quicksort  Average Memory: 28kB  Peak Memory: 28kB
+                                       Pre-sorted Groups: 11  Sort Method: quicksort  Average Memory: 1461kB  Peak Memory: 1885kB
+                                       Buffers: shared hit=876
+                                       ->  Merge Left Join  (cost=3928.67..4602.27 rows=30126 width=311) (actual time=26.821..35.405 rows=41737 loops=1)
+                                             Merge Cond: (v.id = vh.venue_id)
+                                             Buffers: shared hit=876
+                                             ->  Nested Loop  (cost=0.44..214.65 rows=3000 width=299) (actual time=0.025..1.667 rows=3000 loops=1)
+                                                   Buffers: shared hit=67
+                                                   ->  Index Scan using venues_pkey on venues v  (cost=0.28..139.30 rows=3000 width=31) (actual time=0.013..0.738 rows=3000 loops=1)
+                                                         Buffers: shared hit=63
+                                                   ->  Memoize  (cost=0.15..0.19 rows=1 width=276) (actual time=0.000..0.000 rows=1 loops=3000)
+                                                         Cache Key: v.city_id
+                                                         Cache Mode: logical
+                                                         Hits: 2998  Misses: 2  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                                                         Buffers: shared hit=4
+                                                         ->  Index Scan using cities_pkey on cities c  (cost=0.14..0.18 rows=1 width=276) (actual time=0.005..0.006 rows=1 loops=2)
+                                                               Index Cond: (id = v.city_id)
+                                                               Buffers: shared hit=4
+                                             ->  Sort  (cost=3928.23..4003.55 rows=30126 width=16) (actual time=26.791..28.658 rows=41581 loops=1)
+                                                   Sort Key: vh.venue_id
+                                                   Sort Method: quicksort  Memory: 3148kB
+                                                   Buffers: shared hit=809
+                                                   ->  Hash Right Join  (cost=928.53..1687.05 rows=30126 width=16) (actual time=7.969..22.076 rows=41581 loops=1)
+                                                         Hash Cond: (e.hall_id = vh.id)
+                                                         Buffers: shared hit=809
+                                                         ->  Hash Right Join  (cost=767.00..1446.37 rows=30126 width=12) (actual time=6.716..15.425 rows=40000 loops=1)
+                                                               Hash Cond: (t.event_id = e.id)
+                                                               Buffers: shared hit=766
+                                                               ->  Seq Scan on tickets t  (cost=0.00..600.26 rows=30126 width=8) (actual time=0.005..3.271 rows=30178 loops=1)
+                                                                     Buffers: shared hit=299
+                                                               ->  Hash  (cost=642.00..642.00 rows=10000 width=8) (actual time=6.683..6.683 rows=10000 loops=1)
+                                                                     Buckets: 16384  Batches: 1  Memory Usage: 519kB
+                                                                     Buffers: shared hit=467
+                                                                     ->  Seq Scan on events e  (cost=0.00..642.00 rows=10000 width=8) (actual time=0.014..5.269 rows=10000 loops=1)
+                                                                           Filter: (start_time >= (now() - '30 days'::interval))
+                                                                           Buffers: shared hit=467
+                                                         ->  Hash  (cost=95.68..95.68 rows=5268 width=12) (actual time=1.244..1.244 rows=5268 loops=1)
+                                                               Buckets: 8192  Batches: 1  Memory Usage: 291kB
+                                                               Buffers: shared hit=43
+                                                               ->  Seq Scan on venue_halls vh  (cost=0.00..95.68 rows=5268 width=12) (actual time=0.003..0.663 rows=5268 loops=1)
+                                                                     Buffers: shared hit=43
+ Planning:
+   Buffers: shared hit=464
+ Planning Time: 1.029 ms
+ Execution Time: 54.572 ms
+(65 rows)
+

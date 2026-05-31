@@ -1,0 +1,19 @@
+FROM liquibase/liquibase:latest
+
+USER root
+RUN apt-get update && apt-get install -y postgresql-client
+
+RUN curl -L https://github.com/realkarych/seqwall/releases/download/v0.3.0/v0.3.0_seqwall_linux_amd64.tar.gz \
+    -o /tmp/seqwall.tar.gz && \
+    tar -xzf /tmp/seqwall.tar.gz -C /usr/local/bin/ && \
+    chmod +x /usr/local/bin/seqwall && \
+    rm /tmp/seqwall.tar.gz
+
+RUN lpm add postgresql --global
+
+WORKDIR /app
+
+COPY liquibase.properties /app
+COPY master.yaml /app
+
+ENTRYPOINT ["/app/scripts/migrations-entrypoint.sh"]

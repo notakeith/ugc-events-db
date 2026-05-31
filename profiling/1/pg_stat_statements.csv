@@ -1,0 +1,528 @@
+query,calls,mean_exec_time,total_exec_time,shared_blks_hit,shared_blks_read
+"DO $$
+DECLARE
+    seed_count INT := current_setting('seed.count', true);
+    role_user_id INT;
+    role_moderator_id INT;
+    role_admin_id INT;
+BEGIN
+    SELECT id INTO role_user_id FROM roles WHERE name = 'user';
+    SELECT id INTO role_moderator_id FROM roles WHERE name = 'moderator';
+    SELECT id INTO role_admin_id FROM roles WHERE name = 'administrator';
+
+    RAISE NOTICE 'SEED_COUNT=%', seed_count;
+
+    INSERT INTO users (role_id, email, full_name, password_hash, created_at)
+    SELECT
+        CASE
+            WHEN random() < 0.95 THEN role_user_id
+            WHEN random() < 0.99 THEN role_moderator_id
+            ELSE role_admin_id
+        END,
+        unique_email(),
+        name(),
+        password(),
+        date_this_decade()::TIMESTAMP
+    FROM generate_series(1, 20 * seed_count) g
+    ON CONFLICT (email) DO NOTHING;
+
+    RAISE NOTICE '- Users seeded: %', (SELECT COUNT(*) FROM users);
+    RAISE NOTICE '  - users: %', (SELECT COUNT(*) FROM users WHERE role_id = role_user_id);
+    RAISE NOTICE '  - moderators: %', (SELECT COUNT(*) FROM users WHERE role_id = role_moderator_id);
+    RAISE NOTICE '  - administrators: %', (SELECT COUNT(*) FROM users WHERE role_id = role_admin_id);
+END $$",1,362.101762,362.101762,7741,2
+"INSERT INTO users (role_id, email, full_name, password_hash, created_at)
+    SELECT
+        CASE
+            WHEN random() < $6 THEN role_user_id
+            WHEN random() < $7 THEN role_moderator_id
+            ELSE role_admin_id
+        END,
+        unique_email(),
+        name(),
+        password(),
+        date_this_decade()::TIMESTAMP
+    FROM generate_series($8, $9 * seed_count) g
+    ON CONFLICT (email) DO NOTHING",1,356.579029,356.579029,7052,2
+"DO $$
+DECLARE
+    seed_count INT := current_setting('seed.count', true);
+    i INT;
+    event_id INT;
+    start_date TIMESTAMP;
+    end_date TIMESTAMP;
+    status TEXT;
+BEGIN
+    FOR i IN 1..(10 * seed_count) LOOP
+        status := (ARRAY['draft', 'published', 'published', 'published', 'rejected', 'cancelled'])[1 + floor(random() * 6)::INT];
+
+        start_date := NOW() + (random() * 90 - 30) * interval '1 day';
+        end_date := start_date + (1 + floor(random() * 6)) * interval '1 hour';
+
+        INSERT INTO events (
+            author_id, hall_id, category_id,
+            title, description,
+            start_time, end_time,
+            status, created_at
+        )
+        SELECT
+            (SELECT id FROM users ORDER BY random() LIMIT 1),
+            (SELECT id FROM venue_halls ORDER BY random() LIMIT 1),
+            (SELECT id FROM event_categories ORDER BY random() LIMIT 1),
+            sentence(3),
+            paragraph(3),
+            start_date,
+            end_date,
+            status,
+            NOW() - (random() * 180) * interval '1 day'
+        RETURNING id INTO event_id;
+
+        INSERT INTO event_status_logs (event_id, changed_by, new_status)
+        SELECT
+            event_id,
+            (SELECT id FROM users ORDER BY random() LIMIT 1),
+            status;
+    END LOOP;
+
+    RAISE NOTICE '- events: %', (SELECT COUNT(*) FROM events);
+    RAISE NOTICE '- event_tags: %', (SELECT COUNT(*) FROM event_tags);
+    RAISE NOTICE '- event_equipment_reservations: %', (SELECT COUNT(*) FROM event_equipment_reservations);
+    RAISE NOTICE '- event_status_logs: %', (SELECT COUNT(*) FROM event_status_logs);
+    RAISE NOTICE '- event_files: %', (SELECT COUNT(*) FROM event_files);
+END $$",1,171.486713,171.486713,15151,5
+"DO $$
+DECLARE
+    seed_count INT := current_setting('seed.count', true);
+BEGIN
+    INSERT INTO venues (city_id, name, address, contact_phone)
+    SELECT
+        (SELECT id FROM cities ORDER BY random() LIMIT 1),
+        company() || ' ' || word(),
+        address(),
+        phone_number()
+    FROM generate_series(1, 3 * seed_count) g;
+
+    INSERT INTO venue_halls (venue_id, name, capacity)
+    SELECT
+        v.id,
+        (ARRAY['Большой зал', 'Малый зал', 'Конференц-зал', 'Переговорная'])[1 + floor(random() * 4)::INT],
+        20 + (random() * 480)::INT
+    FROM venues v
+    CROSS JOIN generate_series(1, 1 + floor(random() * 3)::INT) g
+    WHERE random() < 0.7;
+
+    INSERT INTO venue_equipment (venue_id, type_id, inventory_number, is_working)
+    SELECT
+        v.id,
+        (SELECT id FROM equipment_types ORDER BY random() LIMIT 1),
+        'INV-' || substr(md5(random()::text), 1, 8),
+        random() > 0.1
+    FROM venues v
+    CROSS JOIN generate_series(1, 1 + floor(random() * 10)::INT) g
+    WHERE random() < 0.5;
+
+    RAISE NOTICE '- venues: %', (SELECT COUNT(*) FROM venues);
+    RAISE NOTICE '- venues_halls: %', (SELECT COUNT(*) FROM venue_halls);
+    RAISE NOTICE '- venue_equipment: %', (SELECT COUNT(*) FROM venue_equipment);
+END $$",1,134.136622,134.136622,5068,3
+"DO $$
+DECLARE
+    seed_count INT := current_setting('seed.count', true);
+BEGIN
+    INSERT INTO tickets (event_id, user_id, ticket_code, status, created_at)
+    SELECT
+        (SELECT id FROM events ORDER BY random() LIMIT 1),
+        (SELECT id FROM users ORDER BY random() LIMIT 1),
+        'TICKET-' || g || '-' || substr(md5(random()::text), 1, 8),
+        (ARRAY['issued', 'confirmed', 'used', 'cancelled'])[1 + floor(random() * 4)::INT],
+        NOW() - (random() * 60) * interval '1 day'
+    FROM generate_series(1, 30 * seed_count) g;
+
+    INSERT INTO reviews (event_id, user_id, rating, comment, created_at)
+    SELECT
+        t.event_id,
+        t.user_id,
+        1 + floor(random() * 5)::INT,
+        sentence(6),
+        NOW() - (random() * 30) * interval '1 day'
+    FROM (
+        SELECT * FROM tickets
+        WHERE status = 'used'
+        ORDER BY random()
+        LIMIT 15 * seed_count
+    ) t;
+
+    RAISE NOTICE '- reviews: %', (SELECT COUNT(*) FROM reviews);
+    RAISE NOTICE '- tickets: %', (SELECT COUNT(*) FROM tickets);
+END $$",1,127.420459,127.420459,16353,3
+"INSERT INTO venues (city_id, name, address, contact_phone)
+    SELECT
+        (SELECT id FROM cities ORDER BY random() LIMIT $3),
+        company() || $4 || word(),
+        address(),
+        phone_number()
+    FROM generate_series($5, $6 * seed_count) g",1,125.13184,125.13184,699,1
+"DO $$
+BEGIN
+    RAISE NOTICE 'Faker extension installed. Sample: %', name();
+END $$",1,119.655616,119.655616,37,0
+"INSERT INTO reviews (event_id, user_id, rating, comment, created_at)
+    SELECT
+        t.event_id,
+        t.user_id,
+        $3 + floor(random() * $4)::INT,
+        sentence($5),
+        NOW() - (random() * $6) * interval $7
+    FROM (
+        SELECT * FROM tickets
+        WHERE status = $8
+        ORDER BY random()
+        LIMIT $9 * seed_count
+    ) t",1,108.466773,108.466773,2495,1
+"DO $$
+DECLARE
+    seed_count INT := current_setting('seed.count', true);
+BEGIN
+    INSERT INTO budget_items (
+        event_id,
+        category_id,
+        title,
+        description,
+        planned_amount,
+        actual_amount
+    )
+    SELECT
+        (SELECT id FROM events
+         WHERE status IN ('published', 'rejected', 'cancelled')
+         ORDER BY random() LIMIT 1),
+        (SELECT id FROM budget_categories ORDER BY random() LIMIT 1),
+        sentence(3),
+        paragraph(2),
+        1000 + (random() * 499000)::INT,
+        (1000 + (random() * 499000)::INT) * (0.8 + random() * 0.5)
+    FROM generate_series(1, 8 * seed_count) g;
+
+    RAISE NOTICE '- budget_items: %', (SELECT COUNT(*) FROM budget_items);
+END $$",1,104.637173,104.637173,3595,1
+"INSERT INTO budget_items (
+        event_id,
+        category_id,
+        title,
+        description,
+        planned_amount,
+        actual_amount
+    )
+    SELECT
+        (SELECT id FROM events
+         WHERE status IN ($3, $4, $5)
+         ORDER BY random() LIMIT $6),
+        (SELECT id FROM budget_categories ORDER BY random() LIMIT $7),
+        sentence($8),
+        paragraph($9),
+        $10 + (random() * $11)::INT,
+        ($12 + (random() * $13)::INT) * ($14 + random() * $15)
+    FROM generate_series($16, $17 * seed_count) g",1,102.45929199999999,102.45929199999999,2720,1
+SELECT autoinit(),6,77.21144816666666,463.26868899999994,47,0
+CREATE DATABASE test_db,1,24.139747,24.139747,860,136
+"SELECT pg_catalog.pg_create_physical_replication_slot($1, $2) WHERE NOT EXISTS (SELECT $3 FROM pg_catalog.pg_replication_slots WHERE slot_type = $4 AND slot_name = $5)",1,16.105373999999998,16.105373999999998,0,0
+"INSERT INTO tickets (event_id, user_id, ticket_code, status, created_at)
+    SELECT
+        (SELECT id FROM events ORDER BY random() LIMIT $3),
+        (SELECT id FROM users ORDER BY random() LIMIT $4),
+        $5 || g || $6 || substr(md5(random()::text), $7, $8),
+        (ARRAY[$9, $10, $11, $12])[$13 + floor(random() * $14)::INT],
+        NOW() - (random() * $15) * interval $16
+    FROM generate_series($17, $18 * seed_count) g",1,15.091047,15.091047,12975,2
+"CREATE TABLE
+    roles (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(63) NOT NULL UNIQUE,
+        description TEXT
+    )",1,12.059539,12.059539,715,0
+"CREATE TABLE
+    users (
+        id SERIAL PRIMARY KEY,
+        role_id INTEGER NOT NULL REFERENCES roles (id),
+        email VARCHAR(255) NOT NULL UNIQUE,
+        full_name VARCHAR(255) NOT NULL,
+        password_hash VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",1,8.461334,8.461334,836,0
+"CREATE TABLE
+    tickets (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        ticket_code varchar(63) NOT NULL UNIQUE,
+        status varchar(255) NOT NULL DEFAULT 'issued',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",1,5.64443,5.64443,802,0
+"CREATE TABLE public.databasechangelog (ID VARCHAR(255) NOT NULL, AUTHOR VARCHAR(255) NOT NULL, FILENAME VARCHAR(255) NOT NULL, DATEEXECUTED TIMESTAMP WITHOUT TIME ZONE NOT NULL, ORDEREXECUTED INTEGER NOT NULL, EXECTYPE VARCHAR(10) NOT NULL, MD5SUM VARCHAR(35), DESCRIPTION VARCHAR(255), COMMENTS VARCHAR(255), TAG VARCHAR(255), LIQUIBASE VARCHAR(20), CONTEXTS VARCHAR(255), LABELS VARCHAR(255), DEPLOYMENT_ID VARCHAR(10))",1,5.474405,5.474405,386,0
+"CREATE TABLE
+    venues (
+        id SERIAL PRIMARY KEY,
+        city_id INTEGER NOT NULL REFERENCES cities (id),
+        name VARCHAR(255) NOT NULL,
+        address VARCHAR(511) NOT NULL,
+        contact_phone VARCHAR(31)
+    )",1,5.458448,5.458448,655,0
+"CREATE TABLE
+    events (
+        id SERIAL PRIMARY KEY,
+        author_id INTEGER NOT NULL references users (id),
+        hall_id INTEGER NOT NULL references venue_halls (id),
+        category_id INTEGER NOT NULL references event_categories (id),
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        start_time TIMESTAMP NOT NULL,
+        end_time TIMESTAMP NOT NULL,
+        status VARCHAR(255) NOT NULL DEFAULT 'draft',
+        rejection_reason TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",1,5.357874,5.357874,1024,0
+"CREATE TABLE
+    event_status_logs (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        changed_by INTEGER NOT NULL REFERENCES users (id),
+        old_status VARCHAR(255),
+        new_status VARCHAR(255) NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",1,5.181766,5.181766,775,0
+"CREATE TABLE
+    event_categories (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL UNIQUE
+    )",1,5.064276,5.064276,417,0
+"CREATE TABLE
+    event_files (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        file_url VARCHAR(511) NOT NULL,
+        description TEXT
+    )",1,4.932289,4.932289,617,0
+"CREATE TABLE
+    cities (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(127) NOT NULL UNIQUE,
+        country_code VARCHAR(2) NOT NULL
+    )",1,4.923289,4.923289,424,0
+"CREATE TABLE
+    tags (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL UNIQUE
+    )",1,4.873669,4.873669,414,0
+"CREATE TABLE
+    budget_items (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        category_id INTEGER NOT NULL REFERENCES budget_categories (id),
+        title VARCHAR(255) NOT NULL,
+        description TEXT,
+        planned_amount DECIMAL NOT NULL DEFAULT 0,
+        actual_amount DECIMAL DEFAULT 0
+    )",1,4.726142,4.726142,858,0
+"CREATE TABLE
+    budget_categories (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL UNIQUE
+    )",1,4.401797,4.401797,417,0
+"CREATE TABLE
+    equipment_types (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL UNIQUE
+    )",1,4.219439,4.219439,442,0
+"CREATE TABLE
+    reviews (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        user_id INTEGER NOT NULL REFERENCES users (id),
+        rating INTEGER NOT NULL,
+        comment TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )",1,4.156194,4.156194,779,0
+"INSERT INTO venue_equipment (venue_id, type_id, inventory_number, is_working)
+    SELECT
+        v.id,
+        (SELECT id FROM equipment_types ORDER BY random() LIMIT $1),
+        $2 || substr(md5(random()::text), $3, $4),
+        random() > $5
+    FROM venues v
+    CROSS JOIN generate_series($6, $7 + floor(random() * $8)::INT) g
+    WHERE random() < $9",1,4.034872,4.034872,2540,1
+CREATE USER monitor_user WITH PASSWORD 'secret_password',1,3.465564,3.465564,20,3
+"CREATE TABLE public.databasechangeloglock (ID INTEGER NOT NULL, LOCKED BOOLEAN NOT NULL, LOCKGRANTED TIMESTAMP WITHOUT TIME ZONE, LOCKEDBY VARCHAR(255), CONSTRAINT databasechangeloglock_pkey PRIMARY KEY (ID))",1,3.215866,3.215866,277,0
+"CREATE TABLE
+    event_equipment_reservations (
+        id SERIAL PRIMARY KEY,
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        equipment_id INTEGER NOT NULL REFERENCES venue_equipment (id),
+        reserved_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        start_time TIMESTAMP NOT NULL,
+        end_time TIMESTAMP NOT NULL
+    )",1,2.793988,2.793988,623,0
+"CREATE TABLE
+    venue_equipment (
+        id SERIAL PRIMARY KEY,
+        venue_id INTEGER NOT NULL REFERENCES venues (id),
+        type_id INTEGER NOT NULL REFERENCES equipment_types (id),
+        inventory_number VARCHAR(127) NOT NULL,
+        is_working BOOLEAN DEFAULT TRUE
+    )",1,2.448146,2.448146,644,0
+"CREATE TABLE
+    venue_halls (
+        id SERIAL PRIMARY KEY,
+        venue_id INTEGER NOT NULL REFERENCES venues (id),
+        name VARCHAR(127) NOT NULL,
+        capacity INTEGER NOT NULL
+    )",1,2.395026,2.395026,455,0
+"CREATE TABLE
+    event_tags (
+        event_id INTEGER NOT NULL REFERENCES events (id),
+        tag_id INTEGER NOT NULL REFERENCES tags (id),
+        PRIMARY KEY (event_id, tag_id)
+    )",1,2.365945,2.365945,492,0
+"SELECT
+		current_database() datname,
+		schemaname,
+		relname,
+		seq_scan,
+		seq_tup_read,
+		idx_scan,
+		idx_tup_fetch,
+		n_tup_ins,
+		n_tup_upd,
+		n_tup_del,
+		n_tup_hot_upd,
+		n_live_tup,
+		n_dead_tup,
+		n_mod_since_analyze,
+		COALESCE(last_vacuum, $1) as last_vacuum,
+		COALESCE(last_autovacuum, $2) as last_autovacuum,
+		COALESCE(last_analyze, $3) as last_analyze,
+		COALESCE(last_autoanalyze, $4) as last_autoanalyze,
+		vacuum_count,
+		autovacuum_count,
+		analyze_count,
+		autoanalyze_count,
+		pg_total_relation_size(relid) as total_size
+	FROM
+		pg_stat_user_tables",2,2.3421755,4.684351,1712,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+WITH venue_stats AS (
+    SELECT 
+        v.id, v.name as venue_name, c.name as city_name,
+        COUNT(e.id) as events_count,
+        SUM(vh.capacity) as total_capacity,
+        COUNT(t.id) as total_tickets
+    FROM venues v
+    JOIN cities c ON v.city_id = c.id
+    LEFT JOIN venue_halls vh ON v.id = vh.venue_id
+    LEFT JOIN events e ON vh.id = e.hall_id 
+        AND e.start_time >= NOW() - INTERVAL $1
+    LEFT JOIN tickets t ON e.id = t.event_id
+    GROUP BY v.id, v.name, c.name
+)
+SELECT 
+    venue_name, city_name, events_count, total_tickets, total_capacity,
+    CASE 
+        WHEN total_capacity > $2 
+        THEN ROUND((total_tickets::numeric / total_capacity) * $3, $4)
+        ELSE $5 
+    END as utilization_pct,
+    RANK() OVER (ORDER BY events_count DESC) as venue_rank,
+    ROW_NUMBER() OVER (PARTITION BY city_name ORDER BY events_count DESC) as city_rank
+FROM venue_stats
+ORDER BY events_count DESC",1,2.138751,2.138751,330,0
+"SELECT name, setting, COALESCE(unit, $1), short_desc, vartype FROM pg_settings WHERE vartype IN ($2, $3, $4) AND name != $5",2,1.625466,3.250932,8,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+SELECT 
+    e.id, e.title, e.description, e.start_time, e.end_time, e.status,
+    u.full_name as author_name, u.email as author_email,
+    vh.name as hall_name, vh.capacity as hall_capacity,
+    v.name as venue_name, v.address as venue_address,
+    c.name as city_name, c.country_code,
+    ec.name as category_name
+FROM events e
+JOIN users u ON e.author_id = u.id
+JOIN venue_halls vh ON e.hall_id = vh.id
+JOIN venues v ON vh.venue_id = v.id
+JOIN cities c ON v.city_id = c.id
+JOIN event_categories ec ON e.category_id = ec.id
+WHERE e.id = $1",1,1.465292,1.465292,419,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+WITH venue_stats AS (
+    SELECT 
+        v.id, v.name as venue_name, c.name as city_name,
+        COUNT(e.id) as events_count,
+        SUM(vh.capacity) as total_capacity,
+        COUNT(t.id) as total_tickets
+    FROM venues v
+    JOIN cities c ON v.city_id = c.id
+    LEFT JOIN venue_halls vh ON v.id = vh.venue_id
+    LEFT JOIN events e ON vh.id = e.hall_id 
+        AND e.start_time >= NOW() - INTERVAL $1
+    LEFT JOIN tickets t ON e.id = t.event_id
+    GROUP BY v.id, v.name, c.name
+)
+SELECT 
+    venue_name, city_name, events_count, total_tickets, total_capacity,
+    CASE 
+        WHEN total_capacity > $2 
+        THEN ROUND((total_tickets::numeric / total_capacity) * $3, $4)
+        ELSE $5 
+    END as utilization_pct,
+    RANK() OVER (ORDER BY events_count DESC) as venue_rank,
+    ROW_NUMBER() OVER (PARTITION BY city_name ORDER BY events_count DESC) as city_rank
+FROM venue_stats
+ORDER BY events_count DESC;",1,1.293792,1.293792,28,0
+"select string_agg(word, $1) from pg_catalog.pg_get_keywords() where word <> ALL ($2::text[])",1,1.085733,1.085733,0,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+INSERT INTO tickets (event_id, user_id, ticket_code, status, created_at)
+VALUES ($1, $2, $3, $4, NOW())",1,1.065875,1.065875,252,0
+"INSERT INTO venue_halls (venue_id, name, capacity)
+    SELECT
+        v.id,
+        (ARRAY[$1, $2, $3, $4])[$5 + floor(random() * $6)::INT],
+        $7 + (random() * $8)::INT
+    FROM venues v
+    CROSS JOIN generate_series($9, $10 + floor(random() * $11)::INT) g
+    WHERE random() < $12",1,1.003989,1.003989,939,1
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+SELECT 
+    ec.name as category_name,
+    COUNT(DISTINCT e.id) as total_events,
+    COUNT(t.id) as total_tickets_sold,
+    SUM(bi.actual_amount) as total_spent,
+    AVG(bi.actual_amount) as avg_budget_per_event,
+    MAX(bi.actual_amount) as max_budget,
+    MIN(bi.actual_amount) as min_budget
+FROM event_categories ec
+LEFT JOIN events e ON ec.id = e.category_id
+LEFT JOIN tickets t ON e.id = t.event_id
+LEFT JOIN budget_items bi ON e.id = bi.event_id
+WHERE e.created_at BETWEEN $1 AND $2
+GROUP BY ec.id, ec.name
+ORDER BY total_tickets_sold DESC",1,0.920083,0.920083,292,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+INSERT INTO tickets (event_id, user_id, ticket_code, status, created_at)
+VALUES ($1, $2, $3, $4, NOW());",1,0.8775000000000001,0.8775000000000001,240,0
+"SELECT
+		current_database() datname,
+		schemaname,
+		relname,
+		heap_blks_read,
+		heap_blks_hit,
+		idx_blks_read,
+		idx_blks_hit,
+		toast_blks_read,
+		toast_blks_hit,
+		tidx_blks_read,
+		tidx_blks_hit
+	FROM pg_statio_user_tables",2,0.7653544999999999,1.5307089999999999,490,0
+SELECT pg_database_size($1),10,0.7118504999999999,7.118505000000001,36,0
+"EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)
+INSERT INTO event_status_logs 
+(event_id, changed_by, old_status, new_status, created_at)
+VALUES ($1, $2, $3, $4, NOW())",1,0.7025,0.7025,239,0
+select setting from pg_settings where name = $1,1,0.624733,0.624733,0,0
