@@ -1,100 +1,142 @@
-# Платформа для организации UGC-мероприятий
+# UGC Events Platform — Database Layer
 
-Разработать модель система(платформы) для организации UGC-мероприятий[^1]. Система предназначена для автоматизации процесса создания, согласования и проведения мероприятий, инициированных пользователями, на различных площадках
+A production-grade PostgreSQL database infrastructure for a user-generated content event management platform. Features a high-availability cluster, automated failover, schema migrations, observability stack, and load-tested query optimization.
 
-## Функциональные требования и бизнес-правила
+## Overview
 
-### 1. Пользователи и Роли
+The platform covers the full lifecycle of user-organized events: from submission and moderation to ticketing, budgeting, and post-event reviews. The database schema models 18 entities across 7 functional domains.
 
-* В системе есть пользователи. Один пользователь может иметь одну роль.
-* Пользователь: может создавать заявки на мероприятия, регистрироваться на мероприятия других пользователей
-* Модератор: просматривает заявки на мероприятия, одобряет их или отклоняет с указанием причины
-* Администратор: управляет сущностями (добавляет новые города, категории, типы оборудования и т.п.)
-* Для хранения списка ролей должна использоваться отдельная сущность, чтобы поддерживать расширяемость ролей.
+**Domain model at a glance:**
 
-### 2. Площадки и Локации
+| Domain | Tables | Description |
+|--------|--------|-------------|
+| Users & Roles | `users`, `roles` | Accounts with role-based access (User / Moderator / Admin) |
+| Venues | `cities`, `venues`, `venue_halls` | Hierarchical location structure down to individual halls |
+| Equipment | `equipment_types`, `venue_equipment`, `event_equipment_reservations` | Per-venue inventory with conflict-free time-based reservations |
+| Events | `events`, `event_categories`, `event_status_logs`, `event_files` | Full event lifecycle with immutable audit log |
+| Content | `tags`, `event_tags` | Many-to-many tagging for discoverability |
+| Finance | `budget_items`, `budget_categories` | Line-item budgets with planned vs. actual amounts |
+| Engagement | `tickets`, `reviews` | Digital tickets (issued → confirmed → used) and post-event feedback |
 
-* Мероприятия проходят на Площадках.
-* У каждой площадки есть адрес. Чтобы мы могли фильтровать мероприятия по городам, Города должны быть вынесены в отдельную сущность.
-* Внутри одной площадки может быть несколько Помещений (Залов) с разной вместимостью. Мероприятие бронирует конкретный зал, а не площадку целиком.
+Schema is designed to 3NF. See [`schema.dbml`](schema.dbml) for the full entity-relationship model.
 
-### 3. Мероприятия и Жизненный цикл
+## Infrastructure
 
-* Автор(пользователь) создаёт черновик мероприятия.
-* Заявка отправляется на модерацию
-* Модератор либо публикует мероприятие либо отклоняет. При отклонение обязательно укзаывать причину.
-* Все изменения статусов логируются (кто, когда и какой статус поставил), чтобы исключить спорные ситуации
-* Для поиска используются Категории (одна на событие) и Теги (много на событие)
-* Автор(пользователь) может прикрепить к мероприятию файлы (афишу, презентацию, дополнительные материалы)
+```
+                    ┌─────────┐
+                    │  etcd   │  Distributed consensus
+                    └────┬────┘
+              ┌──────────┼──────────┐
+         ┌────▼────┐         ┌────▼────┐
+         │patroni1 │ (master) │patroni2 │ (replica)
+         │ :5436   │◄────────►│ :5437   │
+         └────┬────┘          └────┬────┘
+              └──────────┬─────────┘
+                    ┌────▼────┐
+                    │ HAProxy │ :5433  (primary r/w)
+                    └─────────┘        :7000  (stats)
+```
 
-### 4. Оборудование и Ресурсы
+| Component | Purpose | Version |
+|-----------|---------|---------|
+| **PostgreSQL** | Database engine | 16 |
+| **Patroni** | HA orchestration & automated failover | 2.x |
+| **etcd** | Distributed consensus (DCS) | 3.5.9 |
+| **HAProxy** | Connection routing (primary/replica) | 2.7 |
+| **Liquibase** | Version-controlled schema migrations | latest |
+| **Prometheus** | Metrics collection | 2.50.0 |
+| **Grafana** | Dashboards (PostgreSQL + query performance) | 10.4.2 |
+| **MinIO** | Object storage for `pg_dump` backups | latest |
+| **k6** | Load testing | latest |
 
-* У каждой площадки есть своё оборудование (микрофоны, проекторы, стулья).
-* Это оборудование привязано к конкретной площадке.
-* При создании заявки организатор выбирает, какое именно оборудование этой площадки ему нужно.
-* Система контролирует доступность: нельзя забронировать один и тот же проектор на два мероприятия, проходящих одновременно в разных залах одной площадки.
+## Getting Started
 
-### 5. Участники и Билеты
+### Prerequisites
 
-* Пользователи получают цифровые билеты при регистрации.
-* Билет имеет статус (забронирован, подтвержден, использован). Статус "использован" выставляется при входе на мероприятие.
+- Docker & Docker Compose
 
-### 6. Финансы (Смета)
+### Run
 
-* Если мероприятие требует бюджета, автор составляет смету.
-* Смета состоит из строк расходов, сгруппированных по категориям (Маркетинг, Продакшн, Гонорары).
-* В смете фиксируется плановая стоимость и (после проведения) фактическая стоимость.
+```bash
+cp .env.example .env
+docker compose up -d
+```
 
-### 7. Обратная связь
+The startup sequence:
+1. etcd cluster initializes
+2. Patroni nodes start; one is elected primary
+3. Liquibase applies 12 migrations in order
+4. Seeder populates reference data and sample records
 
-* После завершения события участники, посетившие его (статус билета "использован"), могут оставить отзыв и оценку.
+### Service endpoints
 
-## Описание концептуальной модели
+| Service | URL |
+|---------|-----|
+| PostgreSQL (via HAProxy) | `localhost:5433` |
+| HAProxy stats | `localhost:7000` |
+| Grafana | `localhost:3000` |
+| Prometheus | `localhost:9090` |
+| MinIO console | `localhost:9001` |
 
-Спроектированная модель данных базируется на реляционной парадигме и состоит из **18 сущностей**, которые можно логически разделить на 7 смысловых блоков:
+Default credentials are in `.env.example`.
 
-1. **Пользователи (`users`, `roles`):**
-    * Центральной сущностью является `users`, содержащая основные данные пользователя (имя, контакты, хеш пароля и т.п.).
-    * Сущность `roles` представляет собой справочник возможных ролей в системе.
-    * Связь между `users` и `roles` — "многие-к-одному" (каждый пользователь имеет одну роль, одна роль может быть у многих пользователей).
+## Migrations
 
-2. **Площадки (`cities`, `venues`, `venue_halls`):**
-    * Иерархическая структура: `cities` (города) → `venues` (площадки) → `venue_halls` (залы).
-    * Справочник `cities` содержит названия городов для географической фильтрации.
-    * Сущность `venues` содержит информацию о площадках (название, адрес, контакты) и связана с `cities` через внешний ключ.
-    * Сущность `venue_halls` содержит информацию о конкретных залах (название, вместимость) и связана с `venues` через внешний ключ.
+12 Liquibase changesets applied in sequence:
 
-3. **Оборудование (`equipment_types`,  `venue_equipment`, `event_equipment_reservations`)**
-    * Справочник `equipment_types` содержит все возможные типы оборудования (микрофоны, проекторы, стулья и т.п.), которые могут быть на площадках.
-    * Сущность `venue_equipment` представляет собой конкретные единицы оборудования с инвентарными номерами, привязанные к определённой площадке (складской учёт).
-    * Таблица `event_equipment_reservations` реализует связь "многие-ко-многим" между мероприятиями (`events`) и единицами оборудования (venue_equipment), дополнительно связываясь с залом (`venue_halls`) для проверки пересечений по времени.
+```
+001 — reference data (roles, cities, equipment types, tags, categories)
+002 — users
+003 — venues & halls
+004 — events, equipment reservations, files, status lifecycle
+005 — tickets & reviews
+006 — budget items
+007 — event participants
+008 — max attendees constraint
+009 — average rating computation
+010 — indexes
+011 — time-based partitioning for event_status_logs
+012 — materialized views (ratings, revenue aggregates)
+```
 
-4. **Контент (`tags`, `event_files`, `event_tags`)**
-    * Справочник `tags` содержит гибкие метки для классификации мероприятий (например, "для начинающих", "нужен ноутбук", "с трансляцией").
-    * Связующая таблица `event_tags` реализует отношение "многие-ко-многим" между `events` и `tags`.
-    * Сущность `event_files` хранит файлы, привязанные к мероприятию через внешний ключ на `events`. Поддерживается множественная привязка файлов к одному событию.
+Run migrations manually:
 
-5. **Мероприятия (`events`, `event_categories`, `event_status_logs`):**
-    * Сущность `events` является связующим звеном всей системы.
-    * Справочник `event_categories` содержит жёсткую классификацию мероприятий (конференция, мастер-класс и т.п.). Связь с `events` — "один-ко-многим".
-    * Журнал `event_status_logs` хранит историю изменения статусов мероприятия: ссылка на событие (`events`), ссылка на пользователя (`users`), старый статус, новый статус, временная метка.
+```bash
+docker compose run --rm liquibase-migrations
+```
 
-6. **Финансы (`budget_items`, `budget_categories`):**
-    * Справочник `budget_categories` содержит группы расходов (Маркетинг, Продакшн, Кейтеринг).
-    * Сущность `budget_items` представляет строки сметы, каждая привязана к конкретному мероприятию (`events`) и категории расходов (`budget_categories`). Содержит плановую и фактическую стоимость.
+## Key Design Decisions
 
-7. **Билеты и отзывы (`tickets`, `reviews`)**
-    * Сущность `tickets` связывает пользователей (`users`) с мероприятиями (`events`) и хранит статус билета (забронирован, подтвержден, использован).
-    * Сущность `reviews` связана с `tickets` (или напрямую с `users` и `events`), содержит оценку и текстовый отзыв. Доступность написания отзыва регулируется статусом соответствующего билета.
+**Equipment conflict detection** — `event_equipment_reservations` stores time ranges and links to both the event and the equipment unit. Overlapping reservations for the same item are rejected at the database level.
 
-## Нормализация (3НФ)
+**Immutable status audit** — `event_status_logs` records every status transition with the acting user ID and timestamp. Rows are never updated.
 
-Спроектированная схема базы данных находится в третьей нормальной форме (3НФ):
+**Partitioned logs** — `event_status_logs` is range-partitioned by month to keep query performance stable as the table grows.
 
-* **1НФ:** Все атрибуты атомарны, нет повторяющихся групп (например, теги вынесены в отдельную таблицу `event_tags`).
-* **2НФ:** В таблицах с составными ключами (`event_tags`, `event_equipment_reservations`) нет частичных зависимостей — все неключевые атрибуты зависят от полного составного ключа.
-* **3НФ:** Отсутствуют транзитивные зависимости — все неключевые атрибуты зависят только от первичного ключа. Например, в таблице `venues` нет поля `city_name`, есть только внешний ключ на `cities`.
+**Materialized views** — pre-computed aggregates (average rating per event, revenue by category) are refreshed on demand and exposed for OLAP queries.
 
-Сознательные нарушения нормализации отсутствуют.
+## Observability
 
-[^1]: UGC(User Generated Content) означает контент создаваемый пользователя. В данном техническом задание речь идёт о мероприятиях, которые могут организовывать сами пользователи. Пример подобной системы есть в ИТМО.
+Two Grafana dashboards are provisioned automatically:
+
+- **PostgreSQL overview** — connections, cache hit rate, table/index sizes
+- **Query performance** — top queries by total time (via `pg_stat_statements`), explain plan results
+
+Profiling data from three optimization iterations is stored in [`profiling/`](profiling/).
+
+## Backup
+
+`pg_dump` runs on a cron schedule (default: 02:00 daily), uploads compressed dumps to MinIO, and retains the last 7 backups. Backup health is exported to Prometheus via a custom exporter.
+
+```bash
+# Trigger a manual backup
+docker compose run --rm backup-exporter
+```
+
+## Load Testing
+
+k6 scripts in [`load/`](load/) simulate concurrent OLTP and OLAP workloads. Results are logged to [`profiling/`](profiling/).
+
+```bash
+docker compose run --rm k6 run /scripts/k6_script.js
+```
