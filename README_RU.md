@@ -1,6 +1,18 @@
-[English](README.md)
+<div align="center">
+    <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="banner-light.svg">
+    <img alt="ITMOScript preview" src="banner-light.svg">
+    </picture>
+</div>
 
-# UGC Events Platform — Слой базы данных
+> [English version](README.md)
+
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Patroni](https://img.shields.io/badge/Patroni-HA-008000?logoColor=white)](https://patroni.readthedocs.io/)
+[![Liquibase](https://img.shields.io/badge/Liquibase-migrations-orange?logo=liquibase&logoColor=white)](https://www.liquibase.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 Производственная PostgreSQL-инфраструктура для платформы управления мероприятиями, создаваемыми пользователями. Включает кластер высокой доступности, автоматический failover, версионированные миграции схемы, стек мониторинга и нагрузочное тестирование запросов.
 
@@ -44,31 +56,19 @@
 | **PostgreSQL** | СУБД | 16 |
 | **Patroni** | Оркестрация HA и автоматический failover | 2.x |
 | **etcd** | Распределённый консенсус (DCS) | 3.5.9 |
-| **HAProxy** | Маршрутизация соединений (primary/replica) | 2.7 |
+| **HAProxy** | Маршрутизация соединений | 2.7 |
 | **Liquibase** | Версионированные миграции схемы | latest |
 | **Prometheus** | Сбор метрик | 2.50.0 |
-| **Grafana** | Дашборды (PostgreSQL + производительность запросов) | 10.4.2 |
+| **Grafana** | Дашборды | 10.4.2 |
 | **MinIO** | Объектное хранилище для `pg_dump` бэкапов | latest |
 | **k6** | Нагрузочное тестирование | latest |
 
 ## Быстрый старт
 
-### Требования
-
-- Docker и Docker Compose
-
-### Запуск
-
 ```bash
 cp .env.example .env
 docker compose up -d
 ```
-
-Последовательность запуска:
-1. Инициализируется кластер etcd
-2. Запускаются узлы Patroni, один избирается первичным
-3. Liquibase последовательно применяет 12 миграций
-4. Сидер заполняет справочные данные и тестовые записи
 
 ### Адреса сервисов
 
@@ -83,8 +83,6 @@ docker compose up -d
 Учётные данные по умолчанию — в `.env.example`.
 
 ## Миграции
-
-12 Liquibase-ченджсетов, применяемых последовательно:
 
 ```
 001 — справочники (роли, города, типы оборудования, теги, категории)
@@ -101,43 +99,23 @@ docker compose up -d
 012 — материализованные представления (рейтинги, агрегаты выручки)
 ```
 
-Ручной запуск миграций:
-
-```bash
-docker compose run --rm liquibase-migrations
-```
-
 ## Ключевые архитектурные решения
 
-**Контроль конфликтов оборудования** — `event_equipment_reservations` хранит временные диапазоны и ссылается как на мероприятие, так и на конкретную единицу оборудования. Пересекающиеся бронирования одного предмета отклоняются на уровне БД.
+**Контроль конфликтов оборудования** — пересекающиеся бронирования одного предмета отклоняются на уровне БД.
 
-**Иммутабельный журнал статусов** — `event_status_logs` фиксирует каждый переход статуса с ID инициатора и временной меткой. Строки никогда не обновляются.
+**Иммутабельный журнал статусов** — `event_status_logs` фиксирует каждый переход статуса. Строки никогда не обновляются.
 
-**Партиционирование журнала** — `event_status_logs` партиционируется по месяцам для стабильной производительности запросов по мере роста таблицы.
+**Партиционирование журнала** — по месяцам для стабильной производительности запросов.
 
-**Материализованные представления** — предвычисленные агрегаты (средний рейтинг мероприятия, выручка по категориям) обновляются по запросу и используются для OLAP-запросов.
-
-## Мониторинг
-
-Два дашборда Grafana поднимаются автоматически:
-
-- **PostgreSQL overview** — соединения, hit rate кэша, размеры таблиц и индексов
-- **Query performance** — топ запросов по суммарному времени (через `pg_stat_statements`), результаты EXPLAIN
-
-Данные профилирования трёх итераций оптимизации хранятся в [`profiling/`](profiling/).
+**Материализованные представления** — предвычисленные агрегаты для OLAP-запросов.
 
 ## Резервное копирование
 
-`pg_dump` запускается по расписанию (по умолчанию: 02:00 ежедневно), загружает сжатые дампы в MinIO и хранит последние 7 резервных копий. Метрики состояния бэкапов экспортируются в Prometheus.
-
 ```bash
-# Запустить бэкап вручную
 docker compose run --rm backup-exporter
 ```
 
 ## Нагрузочное тестирование
-
-k6-скрипты в [`load/`](load/) симулируют параллельные OLTP- и OLAP-нагрузки. Результаты сохраняются в [`profiling/`](profiling/).
 
 ```bash
 docker compose run --rm k6 run /scripts/k6_script.js

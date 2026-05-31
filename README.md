@@ -1,6 +1,18 @@
-[Русский](README_RU.md)
+<div align="center">
+    <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="banner-light.svg">
+    <img alt="ITMOScript preview" src="banner-light.svg">
+    </picture>
+</div>
 
-# UGC Events Platform — Database Layer
+> [Русская версия](README_RU.md)
+
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Patroni](https://img.shields.io/badge/Patroni-HA-008000?logoColor=white)](https://patroni.readthedocs.io/)
+[![Liquibase](https://img.shields.io/badge/Liquibase-migrations-orange?logo=liquibase&logoColor=white)](https://www.liquibase.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A production-grade PostgreSQL database infrastructure for a user-generated content event management platform. Features a high-availability cluster, automated failover, schema migrations, observability stack, and load-tested query optimization.
 
@@ -53,12 +65,6 @@ Schema is designed to 3NF. See [`schema.dbml`](schema.dbml) for the full entity-
 
 ## Getting Started
 
-### Prerequisites
-
-- Docker & Docker Compose
-
-### Run
-
 ```bash
 cp .env.example .env
 docker compose up -d
@@ -101,12 +107,6 @@ Default credentials are in `.env.example`.
 012 — materialized views (ratings, revenue aggregates)
 ```
 
-Run migrations manually:
-
-```bash
-docker compose run --rm liquibase-migrations
-```
-
 ## Key Design Decisions
 
 **Equipment conflict detection** — `event_equipment_reservations` stores time ranges and links to both the event and the equipment unit. Overlapping reservations for the same item are rejected at the database level.
@@ -128,17 +128,16 @@ Profiling data from three optimization iterations is stored in [`profiling/`](pr
 
 ## Backup
 
-`pg_dump` runs on a cron schedule (default: 02:00 daily), uploads compressed dumps to MinIO, and retains the last 7 backups. Backup health is exported to Prometheus via a custom exporter.
+`pg_dump` runs on a cron schedule (default: 02:00 daily), uploads compressed dumps to MinIO, and retains the last 7 backups.
 
 ```bash
-# Trigger a manual backup
 docker compose run --rm backup-exporter
 ```
 
 ## Load Testing
 
-k6 scripts in [`load/`](load/) simulate concurrent OLTP and OLAP workloads. Results are logged to [`profiling/`](profiling/).
-
 ```bash
 docker compose run --rm k6 run /scripts/k6_script.js
 ```
+
+Results are logged to [`profiling/`](profiling/).
