@@ -36,19 +36,54 @@
 
 ## Инфраструктура
 
-```
-                    ┌─────────┐
-                    │  etcd   │  Распределённый консенсус
-                    └────┬────┘
-              ┌──────────┼──────────┐
-         ┌────▼────┐         ┌────▼────┐
-         │patroni1 │ (мастер) │patroni2 │ (реплика)
-         │ :5436   │◄────────►│ :5437   │
-         └────┬────┘          └────┬────┘
-              └──────────┬─────────┘
-                    ┌────▼────┐
-                    │ HAProxy │ :5433  (чтение/запись)
-                    └─────────┘        :7000  (статистика)
+```mermaid
+graph TD
+  subgraph DCS["Кластер БД"]
+    etcd["etcd (DCS)"]
+    patroni1["patroni1 (node1)"]
+    patroni2["patroni2 (node2)"]
+    haproxy["haproxy (5433)"]
+    etcd --> patroni1
+    etcd --> patroni2
+    patroni1 --> haproxy
+    patroni2 --> haproxy
+  end
+
+  subgraph SETUP["Инициализация данных"]
+    migrations["migrations (liquibase)"]
+    seeder["seeder"]
+    haproxy --> migrations
+    migrations --> seeder
+  end
+
+  subgraph MON["Мониторинг"]
+    pgexp["postgres_exporter"]
+    prometheus["prometheus"]
+    grafana["grafana"]
+    haproxy --> pgexp
+    migrations --> pgexp
+    pgexp --> prometheus
+    prometheus --> grafana
+  end
+
+  subgraph BAK["Бэкапы"]
+    minio["minio"]
+    createbucket["create-bucket"]
+    backup["backup"]
+    backupexp["backup-exporter"]
+    minio --> createbucket
+    haproxy --> backup
+    createbucket --> backup
+    minio --> backupexp
+  end
+
+  subgraph LOAD["Нагрузочное тестирование"]
+    workload["workload (8000)"]
+    k6["k6 (profile: load-test)"]
+    haproxy --> workload
+    seeder --> workload
+    workload --> k6
+  end
 ```
 
 | Компонент | Назначение | Версия |
