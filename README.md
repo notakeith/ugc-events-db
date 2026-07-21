@@ -36,19 +36,54 @@ Schema is designed to 3NF. See [`schema.dbml`](schema.dbml) for the full entity-
 
 ## Infrastructure
 
-```
-                    ┌─────────┐
-                    │  etcd   │  Distributed consensus
-                    └────┬────┘
-              ┌──────────┼──────────┐
-         ┌────▼────┐          ┌────▼────┐
-         │patroni1 │ (master) │patroni2 │ (replica)
-         │ :5436   │◄────────►│ :5437   │
-         └────┬────┘          └────┬────┘
-              └──────────┬─────────┘
-                    ┌────▼────┐
-                    │ HAProxy │ :5433  (primary r/w)
-                    └─────────┘        :7000  (stats)
+```mermaid
+graph TD
+  subgraph DCS["DB cluster"]
+    etcd["etcd (DCS)"]
+    patroni1["patroni1 (node1)"]
+    patroni2["patroni2 (node2)"]
+    haproxy["haproxy (5433)"]
+    etcd --> patroni1
+    etcd --> patroni2
+    patroni1 --> haproxy
+    patroni2 --> haproxy
+  end
+
+  subgraph SETUP["Data setup"]
+    migrations["migrations (liquibase)"]
+    seeder["seeder"]
+    haproxy --> migrations
+    migrations --> seeder
+  end
+
+  subgraph MON["Monitoring"]
+    pgexp["postgres_exporter"]
+    prometheus["prometheus"]
+    grafana["grafana"]
+    haproxy --> pgexp
+    migrations --> pgexp
+    pgexp --> prometheus
+    prometheus --> grafana
+  end
+
+  subgraph BAK["Backups"]
+    minio["minio"]
+    createbucket["create-bucket"]
+    backup["backup"]
+    backupexp["backup-exporter"]
+    minio --> createbucket
+    haproxy --> backup
+    createbucket --> backup
+    minio --> backupexp
+  end
+
+  subgraph LOAD["Load testing"]
+    workload["workload (8000)"]
+    k6["k6 (profile: load-test)"]
+    haproxy --> workload
+    seeder --> workload
+    workload --> k6
+  end
 ```
 
 | Component | Purpose | Version |
