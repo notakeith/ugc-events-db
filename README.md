@@ -41,7 +41,7 @@ Schema is designed to 3NF. See [`schema.dbml`](schema.dbml) for the full entity-
                     │  etcd   │  Distributed consensus
                     └────┬────┘
               ┌──────────┼──────────┐
-         ┌────▼────┐         ┌────▼────┐
+         ┌────▼────┐          ┌────▼────┐
          │patroni1 │ (master) │patroni2 │ (replica)
          │ :5436   │◄────────►│ :5437   │
          └────┬────┘          └────┬────┘
