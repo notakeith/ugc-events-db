@@ -1,9 +1,10 @@
 FROM liquibase/liquibase:latest
 
 USER root
-RUN apt-get update && apt-get install -y postgresql-client
+RUN apt-get update && apt-get install -y postgresql-client && rm -rf /var/lib/apt/lists/*
 
-RUN curl -L https://github.com/realkarych/seqwall/releases/download/v0.3.0/v0.3.0_seqwall_linux_amd64.tar.gz \
+ARG TARGETARCH
+RUN curl -fL "https://github.com/realkarych/seqwall/releases/download/v0.3.0/v0.3.0_seqwall_linux_${TARGETARCH}.tar.gz" \
     -o /tmp/seqwall.tar.gz && \
     tar -xzf /tmp/seqwall.tar.gz -C /usr/local/bin/ && \
     chmod +x /usr/local/bin/seqwall && \
