@@ -366,6 +366,14 @@ services:
       - workload
     environment:
       WORKLOAD_URL: http://workload:8000
+      PROFILE_TAG: ${PROFILE_TAG:-run}
+      OLAP_SOURCE: ${OLAP_SOURCE:-live}
+      WARMUP_RATE: ${WARMUP_RATE:-20}
+      WARMUP_DURATION: ${WARMUP_DURATION:-1m}
+      START_RATE: ${START_RATE:-25}
+      MAX_RATE: ${MAX_RATE:-400}
+      STEP_DURATION: ${STEP_DURATION:-1m}
+      MAX_VUS: ${MAX_VUS:-400}
     volumes:
       - ./load:/scripts
       - ./profiling:/profiling
