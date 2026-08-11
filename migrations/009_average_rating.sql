@@ -12,15 +12,32 @@ CHECK (average_rating IS NULL OR (average_rating >= 0 AND average_rating <= 5));
 
 CREATE OR REPLACE FUNCTION update_event_average_rating()
 RETURNS TRIGGER AS $$
+DECLARE
+    affected INT[];
 BEGIN
-    UPDATE events
-    SET average_rating = (
-        SELECT AVG(rating)::DECIMAL(3,2)
-        FROM reviews
-        WHERE event_id = COALESCE(NEW.event_id, OLD.event_id)
-    )
-    WHERE id = COALESCE(NEW.event_id, OLD.event_id);
-    
+    affected := ARRAY(
+        SELECT DISTINCT x FROM unnest(ARRAY[
+            CASE WHEN TG_OP <> 'DELETE' THEN NEW.event_id END,
+            CASE WHEN TG_OP <> 'INSERT' THEN OLD.event_id END
+        ]) AS x
+        WHERE x IS NOT NULL
+    );
+
+    UPDATE events e
+    SET average_rating = sub.avg_rating
+    FROM (
+        SELECT r.event_id, AVG(r.rating)::DECIMAL(3,2) AS avg_rating
+        FROM reviews r
+        WHERE r.event_id = ANY(affected)
+        GROUP BY r.event_id
+    ) sub
+    WHERE e.id = sub.event_id;
+
+    UPDATE events e
+    SET average_rating = NULL
+    WHERE e.id = ANY(affected)
+      AND NOT EXISTS (SELECT 1 FROM reviews r WHERE r.event_id = e.id);
+
     RETURN NULL;
 END;
 $$ LANGUAGE plpgsql;
