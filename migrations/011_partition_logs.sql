@@ -1,70 +1,54 @@
 --liquibase formatted sql
---changeset notakeith:011-partition-status-logs
+--changeset notakeith:011-partition-status-logs splitStatements:false
 
 ALTER TABLE event_status_logs RENAME TO event_status_logs_old;
 
+ALTER SEQUENCE event_status_logs_id_seq RENAME TO event_status_logs_old_id_seq;
+
 CREATE TABLE event_status_logs (
-    id SERIAL,
-    event_id INTEGER NOT NULL,
-    changed_by INTEGER NOT NULL,
+    id         SERIAL,
+    event_id   INTEGER NOT NULL,
+    changed_by INTEGER,
     old_status VARCHAR(255),
     new_status VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP DEFAULT NOW() NOT NULL
+    created_at TIMESTAMP DEFAULT NOW() NOT NULL,
+    PRIMARY KEY (id, created_at)
 ) PARTITION BY RANGE (created_at);
 
-CREATE TABLE event_status_logs_2024_01 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-01-01') TO ('2024-02-01');
+CREATE OR REPLACE FUNCTION ensure_status_log_partitions(
+    months_back  INTEGER DEFAULT 12,
+    months_ahead INTEGER DEFAULT 12
+)
+RETURNS INTEGER AS $fn$
+DECLARE
+    m_start   DATE;
+    m_end     DATE;
+    part_name TEXT;
+    created   INTEGER := 0;
+    i         INTEGER;
+BEGIN
+    FOR i IN -months_back .. months_ahead - 1 LOOP
+        m_start   := date_trunc('month', CURRENT_DATE)::DATE + (i || ' months')::INTERVAL;
+        m_end     := m_start + INTERVAL '1 month';
+        part_name := 'event_status_logs_' || to_char(m_start, 'YYYY_MM');
 
-CREATE TABLE event_status_logs_2024_02 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-02-01') TO ('2024-03-01');
+        IF to_regclass('public.' || part_name) IS NULL THEN
+            EXECUTE format(
+                'CREATE TABLE %I PARTITION OF event_status_logs FOR VALUES FROM (%L) TO (%L)',
+                part_name, m_start, m_end
+            );
+            created := created + 1;
+        END IF;
+    END LOOP;
 
-CREATE TABLE event_status_logs_2024_03 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-03-01') TO ('2024-04-01');
+    RETURN created;
+END;
+$fn$ LANGUAGE plpgsql;
 
-CREATE TABLE event_status_logs_2024_04 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-04-01') TO ('2024-05-01');
+COMMENT ON FUNCTION ensure_status_log_partitions(INTEGER, INTEGER) IS
+'Idempotently create monthly partitions of event_status_logs around the current date. Call from cron/pg_cron before the window runs out.';
 
-CREATE TABLE event_status_logs_2024_05 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-05-01') TO ('2024-06-01');
-
-CREATE TABLE event_status_logs_2024_06 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-06-01') TO ('2024-07-01');
-
-CREATE TABLE event_status_logs_2024_07 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-07-01') TO ('2024-08-01');
-
-CREATE TABLE event_status_logs_2024_08 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-08-01') TO ('2024-09-01');
-
-CREATE TABLE event_status_logs_2024_09 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-09-01') TO ('2024-10-01');
-
-CREATE TABLE event_status_logs_2024_10 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-10-01') TO ('2024-11-01');
-
-CREATE TABLE event_status_logs_2024_11 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-11-01') TO ('2024-12-01');
-
-CREATE TABLE event_status_logs_2024_12 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2024-12-01') TO ('2025-01-01');
-
-CREATE TABLE event_status_logs_2025_01 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-01-01') TO ('2025-02-01');
-
-CREATE TABLE event_status_logs_2025_02 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-02-01') TO ('2025-03-01');
-
-CREATE TABLE event_status_logs_2025_03 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-03-01') TO ('2025-04-01');
-
-CREATE TABLE event_status_logs_2025_04 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-04-01') TO ('2025-05-01');
-
-CREATE TABLE event_status_logs_2025_05 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-05-01') TO ('2025-06-01');
-
-CREATE TABLE event_status_logs_2025_06 PARTITION OF event_status_logs
-    FOR VALUES FROM ('2025-06-01') TO ('2025-07-01');
+SELECT ensure_status_log_partitions(12, 12);
 
 CREATE TABLE event_status_logs_default PARTITION OF event_status_logs DEFAULT;
 
@@ -83,11 +67,30 @@ INSERT INTO event_status_logs (id, event_id, changed_by, old_status, new_status,
 SELECT id, event_id, changed_by, old_status, new_status, created_at
 FROM event_status_logs_old;
 
-SELECT setval('event_status_logs_id_seq', (SELECT MAX(id) FROM event_status_logs));
+SELECT setval(
+    pg_get_serial_sequence('event_status_logs', 'id'),
+    COALESCE((SELECT MAX(id) FROM event_status_logs), 0) + 1,
+    false
+);
 
 ANALYZE event_status_logs;
 
-COMMENT ON TABLE event_status_logs IS 'Partitioned by month for efficient time-series queries and inserts';
+COMMENT ON TABLE event_status_logs IS 'Partitioned by month for time-series inserts and range scans. Partition window is maintained by ensure_status_log_partitions().';
 
+CREATE OR REPLACE VIEW v_status_log_partition_stats AS
+SELECT
+    c.relname                                   AS partition_name,
+    pg_size_pretty(pg_relation_size(c.oid))     AS size,
+    pg_relation_size(c.oid)                     AS size_bytes,
+    COALESCE(s.n_live_tup, 0)                   AS approx_rows
+FROM pg_inherits i
+JOIN pg_class c   ON c.oid = i.inhrelid
+LEFT JOIN pg_stat_user_tables s ON s.relid = c.oid
+WHERE i.inhparent = 'event_status_logs'::regclass
+ORDER BY c.relname;
+
+--rollback DROP VIEW IF EXISTS v_status_log_partition_stats;
 --rollback DROP TABLE IF EXISTS event_status_logs CASCADE;
+--rollback DROP FUNCTION IF EXISTS ensure_status_log_partitions(INTEGER, INTEGER);
 --rollback ALTER TABLE event_status_logs_old RENAME TO event_status_logs;
+--rollback ALTER SEQUENCE event_status_logs_old_id_seq RENAME TO event_status_logs_id_seq;
