@@ -182,6 +182,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       APP_ENV: ${APP_ENV}
       SEED_COUNT: ${SEED_COUNT}
+      MIGRATION_VERSION: ${MIGRATION_VERSION}
     volumes:
       - ./seeds:/seeds
       - ./scripts/seeder-entrypoint.sh:/scripts/seeder-entrypoint.sh
