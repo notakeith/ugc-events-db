@@ -1,9 +1,11 @@
 #!/bin/bash
 set -e
 
-psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-EOSQL
-    SELECT 'CREATE DATABASE test_db'
-    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'test_db')\gexec
+TEST_DB="${POSTGRES_TEST_DB:-test_db}"
+
+psql -v ON_ERROR_STOP=1 --username "${POSTGRES_USER:-postgres}" --dbname postgres <<-EOSQL
+    SELECT 'CREATE DATABASE ${TEST_DB}'
+    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = '${TEST_DB}')\gexec
 EOSQL
 
-echo "Test database 'test_db' created or already exists"
+echo "Test database '${TEST_DB}' created or already exists"
