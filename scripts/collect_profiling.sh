@@ -1,160 +1,279 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
-OUTPUT_DIR=${1:-"profiling/1"}
-mkdir -p "$OUTPUT_DIR/explain"
+set -euo pipefail
 
-echo "=== Collecting profiling data to $OUTPUT_DIR ==="
+MODE="${1:-collect}"
+OUTPUT_DIR="${2:-profiling/run}"
+DB="${POSTGRES_DB:-ugc_platform}"
+DBUSER="${POSTGRES_USER:-postgres}"
 
-PG_CONTAINER=$(docker ps -qf "name=patroni1" | head -1)
-
-if [ -z "$PG_CONTAINER" ]; then
-    echo "ERROR: Patroni container not found!"
-    exit 1
-fi
-
-echo "Using container: $PG_CONTAINER"
-
-explain_query() {
-    local query_name=$1
-    local query=$2
-    echo "Collecting EXPLAIN for: $query_name"
-    
-    local temp_file="/tmp/explain_${query_name}.sql"
-    echo "EXPLAIN (ANALYZE, BUFFERS, FORMAT TEXT)" > "$temp_file"
-    echo "$query" >> "$temp_file"
-    
-    docker cp "$temp_file" "$PG_CONTAINER:/tmp/query.sql"
-    docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -f /tmp/query.sql > "$OUTPUT_DIR/explain/${query_name}.txt" 2>&1
-    
-    rm -f "$temp_file"
-    
-    if [ -s "$OUTPUT_DIR/explain/${query_name}.txt" ]; then
-        echo "  Saved ($(wc -l < "$OUTPUT_DIR/explain/${query_name}.txt" | tr -d ' ') lines)"
-    else
-        echo "  Failed"
-    fi
+find_primary() {
+    local c
+    for c in patroni1 patroni2; do
+        if docker ps --format '{{.Names}}' | grep -qx "$c"; then
+            local in_recovery
+            in_recovery=$(docker exec "$c" psql -U "$DBUSER" -d "$DB" -tAc \
+                "SELECT pg_is_in_recovery()" 2>/dev/null | tr -d '[:space:]' || true)
+            if [ "$in_recovery" = "f" ]; then
+                echo "$c"
+                return 0
+            fi
+        fi
+    done
+    return 1
 }
 
-echo "Collecting EXPLAIN outputs..."
+PG_CONTAINER=$(find_primary) || {
+    echo "ERROR: no Patroni node is currently primary" >&2
+    exit 1
+}
+echo "Primary node: $PG_CONTAINER"
 
-MASTER_CONTAINER=$(docker exec "$PG_CONTAINER" patronictl list -f json 2>/dev/null | grep -o '"Member":"patroni[^"]*"' | head -1 | cut -d'"' -f4)
-if [ -n "$MASTER_CONTAINER" ]; then
-    MASTER_CONTAINER=$(docker ps -qf "name=$MASTER_CONTAINER")
-fi
-if [ -n "$MASTER_CONTAINER" ]; then
-    PG_CONTAINER=$MASTER_CONTAINER
-    echo "Using master node: $PG_CONTAINER"
-fi
+psql_run() {
+    docker exec -i "$PG_CONTAINER" psql -U "$DBUSER" -d "$DB" "$@"
+}
 
-EVENT_ID=$(docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -t -A -c "SELECT id FROM events LIMIT 1;" 2>/dev/null | tr -d ' ')
-
-if ! [[ "$EVENT_ID" =~ ^[0-9]+$ ]]; then
-    echo "WARNING: Could not get event_id, using default 1"
-    EVENT_ID=1
-fi
-
-echo "Using event_id: $EVENT_ID"
-
-USER_ID=$(docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -t -A -c "SELECT id FROM users LIMIT 1;" 2>/dev/null | tr -d ' ')
-if ! [[ "$USER_ID" =~ ^[0-9]+$ ]]; then
-    USER_ID=1
+if [ "$MODE" = "reset" ]; then
+    psql_run -c "SELECT pg_stat_statements_reset();" >/dev/null
+    psql_run -c "SELECT pg_stat_reset();" >/dev/null
+    echo "pg_stat_statements and cumulative table/index statistics reset."
+    echo "Run the load test now; collect immediately afterwards."
+    exit 0
 fi
 
-echo "Using user_id: $USER_ID"
+mkdir -p "$OUTPUT_DIR/explain"
+
+echo "Capturing environment..."
+{
+    echo "collected_at: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    echo "primary_node: $PG_CONTAINER"
+    echo "host_cpus: $(getconf _NPROCESSORS_ONLN 2>/dev/null || echo unknown)"
+    echo "seed_count: ${SEED_COUNT:-unset}"
+    echo
+    echo "--- postgres settings ---"
+    psql_run -tAc "
+        SELECT name || ' = ' || setting || COALESCE(' ' || unit, '')
+        FROM pg_settings
+        WHERE name IN (
+            'shared_buffers','work_mem','maintenance_work_mem',
+            'effective_cache_size','max_connections','random_page_cost',
+            'max_parallel_workers_per_gather','checkpoint_timeout',
+            'max_wal_size','autovacuum','server_version'
+        )
+        ORDER BY name;"
+    echo
+    echo "--- dataset size vs cache ---"
+    psql_run -tAc "
+        SELECT 'database_size = ' || pg_size_pretty(pg_database_size(current_database()));"
+    psql_run -tAc "
+        SELECT 'fits_in_shared_buffers = ' ||
+               (pg_database_size(current_database()) <
+                (SELECT setting::BIGINT * 8192 FROM pg_settings WHERE name='shared_buffers'))::TEXT;"
+} > "$OUTPUT_DIR/environment.txt" 2>&1
+
+FITS=$(psql_run -tAc "
+    SELECT (pg_database_size(current_database()) <
+            (SELECT setting::BIGINT * 8192 FROM pg_settings WHERE name='shared_buffers'))::TEXT;" \
+    | tr -d '[:space:]')
+if [ "$FITS" = "true" ]; then
+    echo
+    echo "WARNING: the entire database fits inside shared_buffers."
+    echo "         I/O-targeting optimizations cannot show an effect at this"
+    echo "         scale. Raise SEED_COUNT or lower shared_buffers before"
+    echo "         drawing any conclusion about indexes or partitioning."
+    echo
+    echo "WARNING: dataset fits entirely in shared_buffers" >> "$OUTPUT_DIR/environment.txt"
+fi
+
+explain_query() {
+    local name=$1
+    local sql=$2
+    local wrap_in_transaction=${3:-no}
+    echo "  EXPLAIN: $name"
+
+    local body="EXPLAIN (ANALYZE, BUFFERS, VERBOSE, FORMAT TEXT)
+$sql"
+
+    if [ "$wrap_in_transaction" = "yes" ]; then
+        body="BEGIN;
+$body
+ROLLBACK;"
+    fi
+
+    printf '%s\n' "$body" | psql_run -X > "$OUTPUT_DIR/explain/${name}.txt" 2>&1 || true
+}
+
+EVENT_ID=$(psql_run -tAc "SELECT id FROM events ORDER BY random() LIMIT 1;" | tr -d '[:space:]')
+USER_ID=$(psql_run -tAc "SELECT id FROM users ORDER BY random() LIMIT 1;" | tr -d '[:space:]')
+[[ "$EVENT_ID" =~ ^[0-9]+$ ]] || EVENT_ID=1
+[[ "$USER_ID" =~ ^[0-9]+$ ]] || USER_ID=1
+echo "Sampling event_id=$EVENT_ID user_id=$USER_ID"
+
+echo "Collecting EXPLAIN output..."
 
 explain_query "oltp_event_details" "
-SELECT 
+SELECT
     e.id, e.title, e.description, e.start_time, e.end_time, e.status,
-    u.full_name as author_name, u.email as author_email,
-    vh.name as hall_name, vh.capacity as hall_capacity,
-    v.name as venue_name, v.address as venue_address,
-    c.name as city_name, c.country_code,
-    ec.name as category_name
+    e.max_attendees, e.average_rating,
+    u.full_name, u.email,
+    vh.name, vh.capacity,
+    v.name, v.address,
+    c.name, c.country_code,
+    ec.name,
+    (SELECT COUNT(*) FROM event_participants ep WHERE ep.event_id = e.id),
+    (SELECT COUNT(*) FROM tickets t WHERE t.event_id = e.id)
 FROM events e
-JOIN users u ON e.author_id = u.id
-JOIN venue_halls vh ON e.hall_id = vh.id
-JOIN venues v ON vh.venue_id = v.id
-JOIN cities c ON v.city_id = c.id
+JOIN users u             ON e.author_id   = u.id
+JOIN venue_halls vh      ON e.hall_id     = vh.id
+JOIN venues v            ON vh.venue_id   = v.id
+JOIN cities c            ON v.city_id     = c.id
 JOIN event_categories ec ON e.category_id = ec.id
 WHERE e.id = $EVENT_ID;
 "
 
 explain_query "oltp_insert_ticket" "
 INSERT INTO tickets (event_id, user_id, ticket_code, status, created_at)
-VALUES ($EVENT_ID, $USER_ID, 'TEST_TICKET', 'issued', NOW());
-"
+VALUES ($EVENT_ID, $USER_ID, 'PROFILE_' || substr(md5(random()::text), 1, 8), 'issued', NOW());
+" yes
 
 explain_query "oltp_update_event_status" "
 UPDATE events SET status = 'published' WHERE id = $EVENT_ID;
-"
+" yes
 
 explain_query "olap_revenue_by_category" "
-SELECT 
-    ec.name as category_name,
-    COUNT(DISTINCT e.id) as total_events,
-    COUNT(t.id) as total_tickets_sold,
-    SUM(bi.actual_amount) as total_spent,
-    AVG(bi.actual_amount) as avg_budget_per_event,
-    MAX(bi.actual_amount) as max_budget,
-    MIN(bi.actual_amount) as min_budget
+SELECT
+    ec.name,
+    COUNT(DISTINCT e.id),
+    COUNT(t.id),
+    SUM(bi.actual_amount),
+    AVG(bi.actual_amount),
+    MAX(bi.actual_amount),
+    MIN(bi.actual_amount)
 FROM event_categories ec
-LEFT JOIN events e ON ec.id = e.category_id
-LEFT JOIN tickets t ON e.id = t.event_id
+LEFT JOIN events e
+       ON ec.id = e.category_id
+      AND e.created_at >= NOW() - INTERVAL '90 days'
+LEFT JOIN tickets t       ON e.id = t.event_id
 LEFT JOIN budget_items bi ON e.id = bi.event_id
-WHERE e.created_at BETWEEN '2024-01-01' AND '2024-12-31'
 GROUP BY ec.id, ec.name
+ORDER BY 3 DESC;
+"
+
+explain_query "olap_revenue_by_category_mv" "
+SELECT category_name, total_events, total_tickets_sold, total_actual_spent
+FROM mv_category_revenue_stats
 ORDER BY total_tickets_sold DESC;
 "
 
 explain_query "olap_venue_utilization" "
 WITH venue_stats AS (
-    SELECT 
-        v.id, v.name as venue_name, c.name as city_name,
-        COUNT(e.id) as events_count,
-        SUM(vh.capacity) as total_capacity,
-        COUNT(t.id) as total_tickets
+    SELECT
+        v.id, v.name AS venue_name, c.name AS city_name,
+        COUNT(e.id) AS events_count,
+        SUM(vh.capacity) AS total_capacity,
+        COUNT(t.id) AS total_tickets
     FROM venues v
     JOIN cities c ON v.city_id = c.id
     LEFT JOIN venue_halls vh ON v.id = vh.venue_id
-    LEFT JOIN events e ON vh.id = e.hall_id 
-        AND e.start_time >= NOW() - INTERVAL '30 days'
+    LEFT JOIN events e
+           ON vh.id = e.hall_id
+          AND e.start_time >= NOW() - INTERVAL '30 days'
     LEFT JOIN tickets t ON e.id = t.event_id
     GROUP BY v.id, v.name, c.name
 )
-SELECT 
-    venue_name, city_name, events_count, total_tickets, total_capacity,
-    CASE 
-        WHEN total_capacity > 0 
-        THEN ROUND((total_tickets::numeric / total_capacity) * 100, 2)
-        ELSE 0 
-    END as utilization_pct,
-    RANK() OVER (ORDER BY events_count DESC) as venue_rank,
-    ROW_NUMBER() OVER (PARTITION BY city_name ORDER BY events_count DESC) as city_rank
+SELECT venue_name, city_name, events_count, total_tickets, total_capacity,
+       RANK() OVER (ORDER BY events_count DESC),
+       ROW_NUMBER() OVER (PARTITION BY city_name ORDER BY events_count DESC)
 FROM venue_stats
 ORDER BY events_count DESC;
 "
 
-explain_query "log_insert_status_change" "
-INSERT INTO event_status_logs 
-(event_id, changed_by, old_status, new_status, created_at)
-VALUES ($EVENT_ID, $USER_ID, 'draft', 'published', NOW());
+explain_query "olap_venue_utilization_mv" "
+SELECT venue_name, city_name, total_events, total_tickets_sold, total_capacity
+FROM mv_venue_utilization_stats
+ORDER BY total_events DESC;
 "
 
-echo "Collecting pg_stat_statements data..."
+explain_query "log_insert_status_change" "
+INSERT INTO event_status_logs (event_id, changed_by, old_status, new_status, created_at)
+VALUES ($EVENT_ID, $USER_ID, 'draft', 'published', NOW());
+" yes
 
-docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -c "\COPY (SELECT query, calls, mean_exec_time, total_exec_time, shared_blks_hit, shared_blks_read FROM pg_stat_statements WHERE query NOT LIKE '%pg_stat_statements%' ORDER BY mean_exec_time DESC LIMIT 50) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/pg_stat_statements.csv" 2>/dev/null
+explain_query "log_read_recent_by_event" "
+SELECT id, new_status, created_at
+FROM event_status_logs
+WHERE event_id = $EVENT_ID
+  AND created_at >= NOW() - INTERVAL '7 days'
+ORDER BY created_at DESC
+LIMIT 50;
+"
 
-echo "Collecting database statistics..."
+echo "Collecting statistics..."
 
-docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -c "\COPY (SELECT schemaname, tablename, pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) AS size, pg_total_relation_size(schemaname||'.'||tablename) AS size_bytes FROM pg_tables WHERE schemaname = 'public' ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/table_sizes.csv" 2>/dev/null
+psql_run -c "\COPY (
+    SELECT query, calls, mean_exec_time, total_exec_time, rows,
+           shared_blks_hit, shared_blks_read, shared_blks_dirtied
+    FROM pg_stat_statements
+    WHERE query NOT ILIKE '%pg_stat_statements%'
+      AND query NOT ILIKE '%generate_series%'
+      AND query NOT ILIKE 'DO %'
+      AND query NOT ILIKE '%information_schema%'
+    ORDER BY total_exec_time DESC
+    LIMIT 50
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/pg_stat_statements.csv"
 
-docker exec "$PG_CONTAINER" psql -U postgres -d ugc_platform -c "\COPY (SELECT schemaname, relname as tablename, indexrelname as indexname, idx_scan, idx_tup_read, idx_tup_fetch, pg_size_pretty(pg_relation_size(indexrelid)) as index_size FROM pg_stat_user_indexes ORDER BY idx_scan DESC) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/index_usage.csv" 2>/dev/null
+psql_run -c "\COPY (
+    SELECT schemaname, tablename,
+           pg_size_pretty(pg_total_relation_size(schemaname||'.'||tablename)) AS total_size,
+           pg_total_relation_size(schemaname||'.'||tablename) AS total_bytes,
+           pg_relation_size(schemaname||'.'||tablename) AS heap_bytes,
+           pg_indexes_size(schemaname||'.'||tablename) AS index_bytes
+    FROM pg_tables WHERE schemaname = 'public'
+    ORDER BY pg_total_relation_size(schemaname||'.'||tablename) DESC
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/table_sizes.csv"
 
-echo ""
-echo "=== Collection Complete ==="
-echo "Results saved to: $OUTPUT_DIR/"
-echo ""
-echo "Files created:"
-ls -la "$OUTPUT_DIR/explain/"
-echo ""
-ls -la "$OUTPUT_DIR"/*.csv 2>/dev/null
+psql_run -c "\COPY (
+    SELECT schemaname, relname AS tablename, indexrelname AS indexname,
+           idx_scan, idx_tup_read, idx_tup_fetch,
+           pg_relation_size(indexrelid) AS index_bytes,
+           pg_size_pretty(pg_relation_size(indexrelid)) AS index_size
+    FROM pg_stat_user_indexes
+    ORDER BY idx_scan DESC
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/index_usage.csv"
+
+psql_run -c "\COPY (
+    SELECT relname, n_live_tup
+    FROM pg_stat_user_tables
+    ORDER BY n_live_tup DESC
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/row_counts.csv"
+
+psql_run -c "\COPY (
+    SELECT * FROM v_status_log_partition_stats
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/partition_stats.csv" 2>/dev/null || \
+    echo "partition view not present (pre-011 schema)" > "$OUTPUT_DIR/partition_stats.csv"
+
+psql_run -c "\COPY (
+    SELECT relname, seq_scan, seq_tup_read, idx_scan, idx_tup_fetch,
+           n_tup_ins, n_tup_upd, n_tup_del
+    FROM pg_stat_user_tables
+    ORDER BY seq_tup_read DESC
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/scan_stats.csv"
+
+psql_run -c "\COPY (
+    SELECT view_name, started_at, duration_ms, used_concurrently, row_count
+    FROM mv_refresh_log ORDER BY started_at DESC LIMIT 20
+) TO STDOUT WITH CSV HEADER" > "$OUTPUT_DIR/mv_refresh_cost.csv" 2>/dev/null || \
+    echo "mv_refresh_log not present (pre-013 schema)" > "$OUTPUT_DIR/mv_refresh_cost.csv"
+
+DEFAULT_ROWS=$(psql_run -tAc "
+    SELECT COALESCE(n_live_tup, 0) FROM pg_stat_user_tables
+    WHERE relname = 'event_status_logs_default';" 2>/dev/null | tr -d '[:space:]' || echo 0)
+if [ "${DEFAULT_ROWS:-0}" != "0" ] && [ -n "${DEFAULT_ROWS:-}" ]; then
+    echo "WARNING: $DEFAULT_ROWS rows landed in event_status_logs_default."
+    echo "         Partition pruning is not effective; extend the window with"
+    echo "         SELECT ensure_status_log_partitions();"
+fi
+
+echo
+echo "Snapshot written to $OUTPUT_DIR/"
+ls -1 "$OUTPUT_DIR" "$OUTPUT_DIR/explain"
