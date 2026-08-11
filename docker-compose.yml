@@ -351,6 +351,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POOL_MIN: ${POOL_MIN:-5}
+      POOL_MAX: ${POOL_MAX:-50}
     ports:
       - "8000:8000"
     restart: unless-stopped
