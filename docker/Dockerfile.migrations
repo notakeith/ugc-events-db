@@ -13,7 +13,7 @@ RUN lpm add postgresql --global
 
 WORKDIR /app
 
-COPY liquibase.properties /app
-COPY master.yaml /app
+COPY docker/liquibase.properties /app
+COPY docker/master.yaml /app
 
 ENTRYPOINT ["/app/scripts/migrations-entrypoint.sh"]

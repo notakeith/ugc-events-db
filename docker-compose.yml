@@ -37,7 +37,7 @@ services:
       - app_network
     build:
       context: .
-      dockerfile: Dockerfile.patroni
+      dockerfile: docker/Dockerfile.patroni
     container_name: patroni1
     hostname: patroni1
     depends_on:
@@ -63,7 +63,7 @@ services:
     volumes:
       - patroni1_data:/var/lib/postgresql/data
       - ./init-scripts:/docker-entrypoint-initdb.d
-      - ./patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./infra/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
       - ./scripts/patroni-init.sh:/scripts/patroni-init.sh:ro
     ports:
       - "5436:5432"
@@ -75,7 +75,7 @@ services:
       - app_network
     build:
       context: .
-      dockerfile: Dockerfile.patroni
+      dockerfile: docker/Dockerfile.patroni
     container_name: patroni2
     hostname: patroni2
     depends_on:
@@ -101,7 +101,7 @@ services:
     volumes:
       - patroni2_data:/var/lib/postgresql/data
       - ./init-scripts:/docker-entrypoint-initdb.d
-      - ./patroni/patroni.yml:/etc/patroni/patroni.yml:ro
+      - ./infra/patroni/patroni.yml:/etc/patroni/patroni.yml:ro
       - ./scripts/patroni-init.sh:/scripts/patroni-init.sh:ro
     ports:
       - "5437:5432"
@@ -117,7 +117,7 @@ services:
       - patroni1
       - patroni2
     volumes:
-      - ./haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - ./infra/haproxy/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
     ports:
       - "5433:5433"
       - "7000:7000"
@@ -133,7 +133,7 @@ services:
       - app_network
     build:
       context: .
-      dockerfile: Dockerfile.migrations
+      dockerfile: docker/Dockerfile.migrations
     container_name: liquibase-migrations
     depends_on:
       haproxy:
@@ -160,7 +160,7 @@ services:
       - app_network
     build:
       context: .
-      dockerfile: Dockerfile.seeder
+      dockerfile: docker/Dockerfile.seeder
     container_name: seeder
     depends_on:
       migrations:
@@ -201,7 +201,7 @@ services:
     image: prom/prometheus:v2.50.0
     container_name: prometheus
     volumes:
-      - ./prometheus:/etc/prometheus
+      - ./infra/prometheus:/etc/prometheus
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
@@ -223,8 +223,8 @@ services:
       - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD}
       - GF_USERS_ALLOW_SIGN_UP=false
     volumes:
-      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
-      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./infra/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./infra/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
       - ./grafana/data:/var/lib/grafana
     ports:
       - "${GRAFANA_PORT}:3000"
@@ -308,8 +308,8 @@ services:
     networks:
       - app_network
     build:
-      context: .
-      dockerfile: Dockerfile.backup-exporter
+      context: ./backup-exporter
+      dockerfile: Dockerfile
     container_name: backup-exporter
     depends_on:
       minio:
