@@ -1,12 +1,9 @@
-#vsc
-.history
-
-#env
+# Environment
 .env
 
-#volumes and another data
+# Data & volumes
 /data
-grafana/data
 
-#macbook
+# Editor / OS
+.history
 .DS_Store
