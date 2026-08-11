@@ -16,7 +16,7 @@ setup_mc_alias() {
 
 create_backup() {
     TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-    BACKUP_FILE="backup_${TIMESTAMP}.sql.gz"
+    BACKUP_FILE="backup_${TIMESTAMP}.dump"
     BACKUP_PATH="/tmp/backups/${BACKUP_FILE}"
 
     mkdir -p /tmp/backups
@@ -38,13 +38,16 @@ create_backup() {
 rotate_backups() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Rotating backups, keeping last ${BACKUP_RETENTION_COUNT}"
 
-    BACKUPS=$(mc ls myminio/${BUCKET_BACKUP_NAME}/ | grep "backup_" | sort -r | tail -n +$((${BACKUP_RETENTION_COUNT} + 1)))
+    BACKUPS=$(mc ls --json myminio/${BUCKET_BACKUP_NAME}/ \
+        | grep '"key"' \
+        | sed -n 's/.*"key":"\([^"]*\)".*/\1/p' \
+        | grep '^backup_' | sort -r | tail -n +$((${BACKUP_RETENTION_COUNT} + 1)))
 
     if [ -n "$BACKUPS" ]; then
-        echo "$BACKUPS" | while read line; do
-            BACKUP_FILE=$(echo $line | awk '{print $5}')
+        echo "$BACKUPS" | while read -r BACKUP_FILE; do
+            [ -n "$BACKUP_FILE" ] || continue
             echo "[$(date '+%Y-%m-%d %H:%M:%S')] Removing old backup: ${BACKUP_FILE}"
-            mc rm myminio/${BUCKET_BACKUP_NAME}/${BACKUP_FILE}
+            mc rm "myminio/${BUCKET_BACKUP_NAME}/${BACKUP_FILE}"
         done
     else
         echo "No backups to rotate"
